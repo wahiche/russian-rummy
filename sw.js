@@ -2,7 +2,7 @@
    The whole game is one HTML file plus two icons, so the cache is tiny:
    on install we cache the shell; on fetch we serve from cache first and
    refresh in the background when the network answers. */
-const CACHE = 'russian-rummy-v2';
+const CACHE = 'russian-rummy-v3';
 const SHELL = [
   './',
   './index.html',
@@ -43,8 +43,9 @@ self.addEventListener('fetch', (e) => {
           return res;
         })
         .catch(() => hit || caches.match('./index.html'));
-      // cache first so the game opens instantly and works with no signal
-      return hit || net;
+      // network first, so a new build shows up on the next load; the cache is
+      // only the fallback when there is no signal
+      return net.catch(() => hit || caches.match('./index.html'));
     })
   );
 });

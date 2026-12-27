@@ -484,7 +484,25 @@ function startRound(){
   G.discard.push(G.stock.pop());
   addLog(`Round ${G.round+1} begins — step ${G.round+1}: ${stepText(G.round)}. ${G.players[G.turn].name} starts.`);
   render();
-  if (cur().ai) setTimeout(aiRun, 700);
+  aiAutoRun();
+}
+
+// The computer takes its turns in the background, one after the other, with
+// nothing shown until it is your turn again (or the round ends). A human seat
+// stops the run and the table redraws once, so you never see the bot's cards
+// or a half-finished turn.
+function aiAutoRun(){
+  if (!G || G.phase==='roundover' || G.phase==='gameover') return;
+  if (!cur().ai) return;
+  let guard = 0;
+  while (G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai && guard++ < 200){
+    aiPlay();
+  }
+  render();
+  if (G && G.phase==='roundover') showRoundOver();
+}
+function aiTurnPending(){
+  return !!(G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai);
 }
 
 function addLog(t){ G.log.unshift(t); if (G.log.length>60) G.log.pop(); }
@@ -649,7 +667,7 @@ function nextTurn(){
   do { G.turn = (G.turn+1) % G.players.length; guard++; }
   while (G.players[G.turn].out && guard < 20);
   render();
-  if (cur().ai) setTimeout(aiRun, 700);
+  aiAutoRun();
 }
 function finishRound(){
   G.phase = 'roundover';
@@ -669,7 +687,6 @@ function finishRound(){
   G.roundResult = res;
   addLog(`${outP.name} went out in round ${G.round+1}!`);
   render();
-  showRoundOver();
 }
 function continueRound(){
   G.round++;
@@ -677,6 +694,7 @@ function continueRound(){
   G.dealer = (G.dealer+1) % G.players.length;
   closeModal();
   startRound();
+  if (G.phase === 'roundover') showRoundOver();
 }
 
 /* ---------- simple computer opponent ---------- */
@@ -802,13 +820,7 @@ function aiPlay(){
   if (!p.hand.length && G.laidDown){ finishRound(); return; }
   nextTurn();
 }
-function aiRun(){
-  if (!G || G.phase==='roundover' || G.phase==='gameover') return;
-  const p = cur();
-  if (!p.ai) return;
-  aiPlay();
-  if (G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai) setTimeout(aiRun, 700);
-}
+function aiRun(){ aiAutoRun(); }
 /* ---------- render ---------- */
 function cardEl(c, opts={}){
   const d = document.createElement('div');
@@ -896,6 +908,9 @@ function onlineSend(action){
 
 function render(){
   if (!G) return;
+  // a computer turn is in flight: nothing to show until it is over (the bots
+  // run in the background, and aiAutoRun draws once it is your turn again)
+  if (aiTurnPending()) return;
   // header
   document.getElementById('roundInfo').innerHTML = `Round <b>${Math.min(G.round+1,ROUNDS)}</b> of ${ROUNDS}` +
     (ON.active && ON.code ? ` · Room <b style="color:var(--gold)">${esc(ON.code)}</b>` : '');

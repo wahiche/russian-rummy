@@ -310,7 +310,6 @@
         <div class="row" style="margin-top:8px">
           <button class="btn ghost" id="btnRestart">Restart</button>
           <button class="btn ghost" id="btnHelp">Rules</button>
-          <button class="btn ghost" id="btnInstall" style="display:none">Install</button>
           <button class="btn ghost" id="btnLeave" style="display:none">Leave room</button>
         </div>
         <div class="mini" style="margin-top:9px">Pass-and-play on this device, against the computer, or a room with friends online by code. Rejoin a room with the same name and code.</div>
@@ -1207,7 +1206,9 @@ function startOnline(){
     closeModal();
     onlineRefresh();
   };
-  const onError = (msg)=>{ toast(msg); };
+  // joining / creating failed (bad code, room full, wrong seat): show why, then
+  // go back to the setup dialog so the code or name can be fixed
+  const onError = (msg)=>{ toast(msg); setupModal(); };
   const onClosed = (msg)=>{ toast(msg); ON.connected = false; if (ON.active) onlineRefresh(); };
   if (code) window.RRNet.join(code, name, onState, onError, onClosed, sendSeat);
   else window.RRNet.create(name, onState, onError, onClosed, maxP);
@@ -1258,7 +1259,8 @@ function waitingModal(st){
     <div class="row" style="margin-top:14px"><button class="btn" id="mStart" ${iAmHost && joined >= 2 ? '' : 'disabled'}>${iAmHost ? 'Deal' : 'Waiting for the host…'}</button><button class="btn ghost" id="mLeave">Leave room</button></div>
   `);
   const b = document.getElementById('mStart');
-  if (b && !b.disabled) b.onclick = ()=>{ onlineSend({ a:'start' }); };
+  // the host's Deal: the room is already connected (ON.active is true), send 'start'
+  if (b && !b.disabled) b.onclick = ()=>{ if (window.RRNet) window.RRNet.send({ a:'start' }); };
   const lv = document.getElementById('mLeave');
   if (lv) lv.onclick = ()=>{
     if (window.RRNet) window.RRNet.close();
@@ -1331,38 +1333,12 @@ document.addEventListener('backbutton', ()=>{
   if (typeof window.RRBack === 'function') window.RRBack();
 });
 
-/* ---------- offline: service worker + install prompt ---------- */
+/* ---------- offline: service worker ---------- */
 if ('serviceWorker' in navigator && location.protocol !== 'file:'){
   window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
 }
-let deferredInstall = null;
-window.addEventListener('beforeinstallprompt', e=>{
-  e.preventDefault();
-  deferredInstall = e;
-  const b = document.getElementById('btnInstall');
-  if (b) b.style.display = '';
-});
-window.addEventListener('appinstalled', ()=>{
-  deferredInstall = null;
-  const b = document.getElementById('btnInstall');
-  if (b) b.style.display = 'none';
-});
-const installBtn = document.getElementById('btnInstall');
-if (installBtn){
-  // iOS Safari never fires beforeinstallprompt: show the button there too and
-  // explain the two-tap Add to Home Screen path.
-  // the Android app (WebView) and an installed PWA already are the app: no Install button
-  const inApp = /RRAndroid/.test(navigator.userAgent || '');
-  const standalone = inApp || window.matchMedia('(display-mode:fullscreen),(display-mode:standalone)').matches;
-  if (!standalone) installBtn.style.display = '';
-  installBtn.onclick = async ()=>{
-    if (!deferredInstall){ toast('In your browser menu choose “Add to Home Screen”.'); return; }
-    deferredInstall.prompt();
-    try { await deferredInstall.userChoice; } catch(e){}
-    deferredInstall = null;
-    installBtn.style.display = 'none';
-  };
-}
+// No in-page Install button: the game is installed from the browser menu
+// ("Add to Home Screen") or from the Android APK.
 </script>
 </body>
 </html>

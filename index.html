@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0d5c46">
+<title>Russian Rummy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rummy">
+<style>
+  :root{
+    --felt:#0d5c46; --felt2:#0a4535; --ink:#12211c; --paper:#fdfaf3;
+    --gold:#e3b64b; --red:#c0392b; --line:rgba(255,255,255,.16);
+    --shadow:0 6px 16px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overscroll-behavior:none}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    background:radial-gradient(ellipse at 50% 0%,#137a5d 0%,var(--felt) 45%,var(--felt2) 100%);
+    color:#f4f1e8;min-height:100vh;overflow-x:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .btn{
+    background:linear-gradient(#f7f3e6,#e9e2cd);color:var(--ink);border-radius:12px;
+    padding:11px 18px;font-weight:700;box-shadow:var(--shadow);border:1px solid #cfc6ad;
+  }
+  .btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+  .btn.ghost{background:transparent;color:#f4f1e8;border:1px solid rgba(255,255,255,.35);box-shadow:none;font-weight:600}
+  .btn.ghost.on{background:rgba(227,182,75,.2);border-color:var(--gold);color:#fff}
+  .wrap{max-width:1180px;margin:0 auto;padding:10px 14px 150px}
+
+  /* ---------- top bar ---------- */
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+  header h1{font-size:17px;margin:0;letter-spacing:.5px;font-weight:800}
+  header h1 small{display:block;font-weight:500;opacity:.65;font-size:11px;letter-spacing:1.5px;text-transform:uppercase}
+  .round{font-size:13px;background:rgba(0,0,0,.22);border-radius:99px;padding:6px 12px;border:1px solid var(--line)}
+  .round b{color:var(--gold)}
+  .spacer{flex:1}
+  .scoreboard{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{font-size:12px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-width:104px}
+  .chip.turn{border-color:var(--gold);background:rgba(227,182,75,.14)}
+  .chip.done{opacity:.62}
+  .chip .n{font-weight:700;font-size:12.5px;display:flex;align-items:center;gap:5px}
+  .chip .s{opacity:.75;font-size:11.5px;margin-top:2px}
+  .dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--gold)}
+
+  /* ---------- table ---------- */
+  .table{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
+  @media(max-width:880px){.table{grid-template-columns:1fr}}
+
+  .piles{display:flex;gap:14px;align-items:flex-start;margin-bottom:16px}
+  .pile{text-align:center}
+  .pile .lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:1.3px;opacity:.6;margin-top:6px}
+  .discard-top{position:relative}
+
+  /* ---------- cards ---------- */
+  .card{
+    width:62px;height:88px;border-radius:8px;background:var(--paper);color:#1b1b1b;
+    position:relative;box-shadow:0 3px 8px rgba(0,0,0,.35);flex:0 0 auto;user-select:none;
+    display:flex;flex-direction:column;justify-content:space-between;padding:5px 6px;
+    border:1px solid #d8d1bf;
+  }
+  .card .r{font-size:15px;font-weight:800;line-height:1;letter-spacing:-.5px}
+  .card .s{font-size:15px;line-height:1}
+  .card .mid{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;opacity:.9}
+  .card.red{color:#b8262a}
+  .card.wild{background:linear-gradient(160deg,#fff6d8,#f5dfa0);border-color:#e0c46e}
+  .card.wild .r{font-size:10px;letter-spacing:.5px;text-transform:uppercase}
+  .card.back{
+    background:repeating-linear-gradient(45deg,#8e2b2b 0 6px,#7a2424 6px 12px);
+    border:2px solid #f0e6cf;box-shadow:0 3px 8px rgba(0,0,0,.4);
+  }
+  .card.back::after{content:"";position:absolute;inset:6px;border:1px solid rgba(255,255,255,.35);border-radius:4px}
+  .card.sel{transform:translateY(-10px);box-shadow:0 0 0 3px var(--gold),0 8px 18px rgba(0,0,0,.45)}
+  .card.sm{width:46px;height:66px;padding:3px 4px;border-radius:6px}
+  .card.sm .r,.card.sm .s{font-size:11px}
+  .card.sm .mid{font-size:18px}
+  .card.sm .card.wild{font-size:8px}
+  .card.dim{opacity:.55}
+  .card.pickable{cursor:pointer;transition:transform .12s}
+  .card.pickable:hover{transform:translateY(-8px)}
+
+  /* ---------- hand ---------- */
+  .handbar{background:rgba(0,0,0,.2);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+  .handhead{display:flex;align-items:center;gap:10px;margin-bottom:9px;flex-wrap:wrap}
+  .handhead .t{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;opacity:.7}
+  .handhead .v{font-size:13px;font-weight:700;color:var(--gold)}
+  .hand{display:flex;gap:7px;flex-wrap:wrap;min-height:92px;align-items:flex-start}
+  .hint{font-size:12px;opacity:.7;line-height:1.5;margin-top:8px}
+  .hint b{color:var(--gold);font-weight:600}
+
+  /* ---------- melds on table ---------- */
+  .melds{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
+  .meld{background:rgba(255,255,255,.055);border:1px solid var(--line);border-radius:12px;padding:8px}
+  .meld .mrow{display:flex;gap:3px}
+  .meld .mcap{font-size:10px;opacity:.6;margin-top:5px;letter-spacing:.6px}
+
+  /* ---------- step card ---------- */
+  .panel{background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .panel h3{margin:0 0 4px;font-size:11px;letter-spacing:1.6px;text-transform:uppercase;opacity:.65;font-weight:700}
+  .stepbig{font-size:26px;font-weight:800;line-height:1.15;margin:2px 0 6px}
+  .stepneed{font-size:14px;color:var(--gold);font-weight:700}
+  .progress{height:6px;background:rgba(255,255,255,.14);border-radius:99px;overflow:hidden;margin:10px 0 4px}
+  .progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),#f6dd94)}
+  .steps{list-style:none;margin:8px 0 0;padding:0;font-size:11.5px;max-height:150px;overflow:auto}
+  .steps li{display:flex;justify-content:space-between;gap:8px;padding:3px 6px;border-radius:6px;opacity:.55}
+  .steps li.cur{background:rgba(227,182,75,.18);opacity:1;font-weight:700}
+  .steps li.ok{opacity:.32;text-decoration:line-through}
+  .steps li span:first-child{width:20px;opacity:.7}
+  .sectitle{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;opacity:.5;margin:16px 0 6px}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:4px;font-size:11px;opacity:.85}
+  .field input,.field select{
+    background:rgba(0,0,0,.28);border:1px solid var(--line);color:#fff;border-radius:9px;
+    padding:8px 10px;font:inherit;font-size:13px;width:100%;
+  }
+  .field input::placeholder{color:rgba(255,255,255,.4)}
+  .mini{font-size:11px;opacity:.6;line-height:1.5}
+  .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;font-weight:700;color:var(--gold)}
+
+  /* ---------- action bar ---------- */
+  .actionbar{
+    position:fixed;left:0;right:0;bottom:0;z-index:30;
+    background:linear-gradient(180deg,rgba(8,40,31,.86),rgba(8,40,31,.98));
+    border-top:1px solid var(--line);backdrop-filter:blur(10px);
+    padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+  }
+  .card:focus-visible,.btn:focus-visible,.chip:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+  .actionbar .inner{max-width:1180px;margin:0 auto;display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+  .status{font-size:12.5px;opacity:.85;flex:1;min-width:170px}
+  .status b{color:var(--gold)}
+
+  /* ---------- log ---------- */
+  .log{font-size:11.5px;line-height:1.65;max-height:130px;overflow:auto;opacity:.8}
+  .log div{padding:1px 0;border-bottom:1px dashed rgba(255,255,255,.07)}
+  .log .me{color:#ffe9a8}
+
+  /* ---------- modal ---------- */
+  .overlay{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;background:rgba(4,22,17,.82);display:none;z-index:60;padding:18px}
+  /* block, not flex: a scrolling flex container is unreliable in the Android WebView */
+  .overlay.show{display:block;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  /* let the dialog grow to its full height and let the overlay scroll (the WebView mis-clips a scrolling modal) */
+  .overlay.show > .modal{margin:0 auto;max-height:none;overflow:visible}
+  .modal{background:#11352b;border:1px solid var(--line);border-radius:18px;padding:22px;max-width:520px;width:100%;box-shadow:0 20px 60px rgba(0,0,0,.6);max-height:88vh;overflow:auto}
+  .modal h2{margin:0 0 6px;font-size:20px}
+  .modal p{margin:0 0 12px;font-size:13px;opacity:.8;line-height:1.6}
+  .modal .row{margin-bottom:12px}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:#1b1b1b;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;z-index:80;opacity:0;transition:opacity .2s, transform .2s;pointer-events:none;max-width:90vw;text-align:center}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(-4px)}
+  .badge{display:inline-block;font-size:10px;letter-spacing:1px;text-transform:uppercase;border:1px solid var(--gold);color:var(--gold);border-radius:99px;padding:2px 8px;margin-left:6px;vertical-align:middle}
+
+  /* ---------- phone / landscape shell ---------- */
+  .rotate{display:none}
+  .rotate.show{display:flex}
+  .rotate{position:fixed;inset:0;z-index:120;background:var(--felt2);align-items:center;justify-content:center;flex-direction:column;gap:14px;text-align:center;padding:24px}
+  .rotate .ph{width:52px;height:88px;border-radius:10px;border:2px solid var(--gold);position:relative;animation:turn 1.8s ease-in-out infinite}
+  .rotate .ph::after{content:"";position:absolute;inset:8px;border-radius:4px;background:rgba(227,182,75,.28)}
+  .rotate h3{margin:0;font-size:17px;letter-spacing:.4px}
+  .rotate p{margin:0;font-size:13px;opacity:.75;max-width:34ch;line-height:1.5}
+  @keyframes turn{0%,45%{transform:rotate(0)}55%,100%{transform:rotate(90deg)}}
+  @media (prefers-reduced-motion:reduce){.rotate .ph{animation:none;transform:rotate(90deg)}.card.pickable{transition:none}}
+
+  @media (orientation:landscape) and (max-height:560px){
+    html,body{height:100%;overflow:hidden}
+    .wrap{max-width:none;padding:0;margin:0}
+    .wrap > header{display:none}
+    .table{display:grid;grid-template-columns:minmax(0,1fr) 236px;grid-template-rows:auto minmax(0,1fr) auto;gap:0;height:100dvh;height:100vh;height:100dvh}
+    .table > div:first-child{display:contents}
+    .piles{grid-column:1;grid-row:1;display:flex;gap:10px;align-items:center;padding:6px 10px 4px;margin:0;min-width:0}
+    .piles .pile .lbl{font-size:9px;margin-top:3px;letter-spacing:1px}
+    .piles .pile:first-child .card,.piles .pile:nth-child(2) .card{width:42px;height:60px;padding:3px 4px;border-radius:6px}
+    .piles .pile:first-child .card .r,.piles .pile:first-child .card .s,
+    .piles .pile:nth-child(2) .card .r,.piles .pile:nth-child(2) .card .s{font-size:11px}
+    .piles .pile:first-child .card .mid,.piles .pile:nth-child(2) .card .mid{font-size:18px}
+    #tableMsg{flex:1;min-width:0;font-size:11.5px;line-height:1.45;padding:0 0 0 4px}
+    .handbar{grid-column:1;grid-row:3;border:0;border-top:1px solid var(--line);border-radius:0;background:rgba(0,0,0,.28);padding:5px 10px calc(7px + env(safe-area-inset-bottom));min-width:0}
+    .handhead{margin-bottom:5px;gap:8px}
+    .handhead .t{font-size:9.5px;letter-spacing:1.2px}
+    .handhead .v{font-size:11.5px}
+    .hand{gap:5px;min-height:0;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;align-items:flex-end;padding:9px 2px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .hand::-webkit-scrollbar{display:none}
+    .hand .card{width:46px;height:66px;padding:3px 4px;border-radius:6px}
+    .hand .card .r,.hand .card .s{font-size:12px}
+    .hand .card .mid{font-size:20px}
+    .hand .card.wild .r{font-size:8px}
+    .hand .card.sel{transform:translateY(-8px)}
+    .hint{margin-top:4px;font-size:10.5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .melds{grid-column:1;grid-row:2;margin:0;padding:6px 10px 2px;gap:8px;align-content:flex-start;overflow-y:auto;overflow-x:hidden;min-height:0}
+    .meld{padding:5px}
+    .meld .mcap{font-size:9px;margin-top:3px}
+    .meld .mrow .card{width:34px;height:48px;padding:2px 3px;border-radius:5px}
+    .meld .mrow .card .r,.meld .mrow .card .s{font-size:9.5px}
+    .meld .mrow .card .mid{font-size:14px}
+    .sectitle,.log,#log{display:none}
+    .table > div:last-child{grid-column:2;grid-row:1 / -1;overflow-y:auto;border-left:1px solid var(--line);background:rgba(0,0,0,.18);padding:6px 10px calc(8px + env(safe-area-inset-bottom));min-width:0;position:relative}
+    .table > div:last-child .panel{background:none;border:0;padding:0;margin:0 0 6px}
+    .table > div:last-child .panel[style]{margin-top:0!important}
+    .table > div:last-child .panel .mini{display:none}
+    .table > div:last-child .panel h3{margin-bottom:3px}
+    .table > div:last-child .panel h3{font-size:9.5px;letter-spacing:1.3px;margin-bottom:2px}
+    .stepbig{font-size:16px;margin:0 0 1px}
+    .stepneed{font-size:11px}
+    .progress{margin:5px 0 3px;height:4px}
+    .steps{font-size:10px;max-height:74px;margin-top:4px}
+    .steps li{padding:1px 5px}
+    .table > div:last-child .row{gap:6px;margin-top:6px}
+    .table > div:last-child .btn{padding:8px 12px;font-size:12px;border-radius:10px}
+    .mini{font-size:9.5px;line-height:1.4}
+    #actionNote{margin-top:5px}
+    .actionbar{display:none}
+    .actionbar .inner{display:flex;flex-wrap:wrap;gap:6px;max-width:none;padding:0 0 calc(6px + env(safe-area-inset-bottom))}
+    .sideactions{display:block!important;margin-top:8px;border-top:1px solid var(--line);padding-top:7px}
+    .sideactions .status{font-size:10.5px;line-height:1.35;opacity:.9}
+    .sideactions .btn{padding:7px 10px;font-size:11px;border-radius:9px}
+    .actionbar .status{flex:1 1 100%;font-size:10.5px;min-width:0}
+    .actionbar .btn{padding:7px 10px;font-size:11px;border-radius:9px}
+    .toast{bottom:16px;font-size:12px;padding:8px 14px}
+    .modal{max-width:min(520px,86vw);max-height:92vh;padding:14px 16px;border-radius:14px}
+    .modal h2{font-size:16px}
+    .modal p{font-size:12px;line-height:1.5}
+    .modal .row{gap:6px}
+    .modal .btn{padding:8px 12px;font-size:12px}
+    .field input,.field select{padding:6px 8px;font-size:12px}
+    .field{font-size:10px}
+  }
+  @media (orientation:landscape) and (max-height:420px){
+    .table{grid-template-columns:minmax(0,1fr) 214px}
+    .steps{max-height:58px}
+    .hand .card{width:42px;height:60px}
+    .hand .card .r,.hand .card .s{font-size:11px}
+    .hand .card .mid{font-size:18px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Russian Rummy <small>2–6 players · pass &amp; play</small></h1>
+    <div class="round" id="roundInfo">Round <b>—</b></div>
+    <div class="spacer"></div>
+    <div class="scoreboard" id="board"></div>
+  </header>
+
+  <div class="table">
+    <div>
+      <div class="piles">
+        <div class="pile" id="stockPile" title="Stock pile">
+          <div id="stockCard"></div>
+          <div class="lbl">Stock <span id="stockCount"></span></div>
+        </div>
+        <div class="pile">
+          <div class="discard-top" id="discardCard"></div>
+          <div class="lbl">Discard <span id="discardCount"></span></div>
+        </div>
+        <div style="flex:1;min-width:140px;font-size:12px;opacity:.75;line-height:1.55;padding-left:6px" id="tableMsg"></div>
+      </div>
+
+      <div class="handbar">
+        <div class="handhead">
+          <span class="t">Your hand</span>
+          <span class="v" id="handInfo"></span>
+        </div>
+        <div class="hand" id="hand"></div>
+        <div class="hint" id="hint"></div>
+      </div>
+
+      <div class="sectitle">Melds on the table</div>
+      <div class="melds" id="melds"></div>
+
+      <div class="sectitle">Table log</div>
+      <div class="log panel" id="log"></div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3>Current step</h3>
+        <div class="stepbig" id="stepBig">—</div>
+        <div class="stepneed" id="stepNeed"></div>
+        <div class="progress"><i id="stepBar" style="width:0%"></i></div>
+        <ol class="steps" id="stepList"></ol>
+      </div>
+
+      <div class="panel" style="margin-top:14px">
+        <h3>Actions</h3>
+        <div class="row" style="margin-top:8px">
+          <button class="btn" id="btnMeld" disabled>Lay down</button>
+          <button class="btn" id="btnDiscard" disabled>Discard</button>
+          <button class="btn ghost" id="btnClear" disabled>Clear</button>
+        </div>
+        <div class="mini" id="actionNote" style="margin-top:9px"></div>
+        <div class="roomline" id="roomLine" style="display:none;margin-top:9px"></div>
+      </div>
+
+      <div class="sideactions" style="display:none;margin-top:10px">
+        <div class="status" id="status2"></div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn ghost" id="btnSortRank2">Sort by rank</button>
+          <button class="btn ghost" id="btnSortSuit2">Sort by suit</button>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:14px">
+        <h3>New game</h3>
+        <div class="row" style="margin-top:8px">
+          <button class="btn ghost" id="btnRestart">Restart</button>
+          <button class="btn ghost" id="btnHelp">Rules</button>
+          <button class="btn ghost" id="btnInstall" style="display:none">Install</button>
+          <button class="btn ghost" id="btnLeave" style="display:none">Leave room</button>
+        </div>
+        <div class="mini" style="margin-top:9px">Pass-and-play on this device, against the computer, or a room with friends online by code. Rejoin a room with the same name and code.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="actionbar">
+  <div class="inner">
+    <div class="status" id="status"></div>
+    <button class="btn ghost" id="btnSortRank">Sort by rank</button>
+    <button class="btn ghost" id="btnSortSuit">Sort by suit</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"><div class="modal" id="modal"></div></div>
+<div class="rotate" id="rotate">
+  <div class="ph"></div>
+  <h3>Turn your phone sideways</h3>
+  <p>Russian Rummy is played in landscape — turn your phone and the table appears.</p>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="net.js"></script>
+<script>
+/* =====================================================================
+   RUSSIAN RUMMY — rules engine
+   Source: the user's rule sheet (russian rummy, 20-step ladder).
+   - 2–6 players, 2 decks + 4 jokers
+   - 12 cards each, Jokers and 2s are wild
+   - each turn: draw (stock or discard top), optionally lay down the
+     round's step, optionally add cards to melds on the table, discard 1
+   - a round ends when a player goes out (lays down their step and
+     discards their last card); everyone else scores their hand
+   - points: wild 20, Ace 15, K/10/J/Q 10, 3–9 5  → lowest total wins
+   ===================================================================== */
+
+const STEPS = [
+  [[3,'set'], [3,'set']],
+  [[3,'set'], [4,'run']],
+  [[4,'set'], [4,'set']],
+  [[4,'set'], [4,'run']],
+  [[3,'set'], [3,'set'], [3,'set']],
+  [[4,'run'], [4,'run']],
+  [[3,'set'], [7,'run']],
+  [[3,'set'], [3,'set'], [4,'run']],
+  [[5,'set'], [5,'set']],
+  [[5,'run'], [5,'run']],
+  [[8,'set']],
+  [[10,'run']],
+  [[5,'set'], [4,'run']],
+  [[3,'set'], [3,'set'], [3,'run']],
+  [[5,'run'], [5,'set']],
+  [[3,'run'], [3,'run'], [4,'set']],
+  [[3,'set'], [6,'run']],
+  [[6,'set'], [3,'run']],
+  [[8,'run'], [3,'set']],
+  [[7,'set'], [3,'run']]
+];
+const ROUNDS = STEPS.length;
+const HAND_SIZE = 12;
+const MAX_PLAYERS = 6;
+
+const SUITS = ['♠','♥','♦','♣'];
+const RANKNAME = {1:'A',11:'J',12:'Q',13:'K'};
+const isRed = s => s==='♥'||s==='♦';
+const rankLabel = r => RANKNAME[r] || String(r);
+const isWildRank = r => r===2;               // 2s are wild
+const cardPts = c => c.joker ? 20 : (c.rank===1?15 : (c.rank>=10?10 : (c.rank===2?20 : 5)));
+const handPts = h => h.reduce((a,c)=>a+cardPts(c),0);
+const stepPts = i => STEPS[i].reduce((a,[n])=>a+n,0);
+const stepText = i => STEPS[i].map(([n,k])=>`${n} ${k==='set'?'set':'run'}`).join(' + ');
+
+let uid = 0;
+function makeDeck(){
+  const cards = [];
+  for (let d=0; d<2; d++)
+    for (const s of SUITS)
+      for (let r=1; r<=13; r++) cards.push({id:'c'+(uid++), rank:r, suit:s, joker:false});
+  for (let j=0; j<4; j++) cards.push({id:'j'+(uid++), rank:0, suit:'', joker:true});
+  return cards;
+}
+function shuffle(a){
+  for (let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; }
+  return a;
+}
+
+/* ---------- meld validation ---------- */
+// A meld = {type:'set'|'run', cards:[...]}
+// Wild cards may stand in for any card. A set is 3+ cards of one rank,
+// no duplicate suit (max 2 of a suit with two decks), at least one natural.
+// A run is 3+ consecutive cards of one suit, Ace low or high, at least one natural.
+function describeMeld(meld){
+  const cards = meld.cards;
+  const naturals = cards.filter(c=>!c.joker && !isWildRank(c.rank));
+  const wilds = cards.length - naturals.length;
+  if (!naturals.length) return {ok:false, why:'A meld needs at least one natural card.'};
+
+  if (meld.type === 'set'){
+    const rank = naturals[0].rank;
+    if (naturals.some(c=>c.rank!==rank)) return {ok:false, why:'All natural cards in a set must be the same rank.'};
+    // count suits among naturals, using two decks
+    const counts = {};
+    for (const c of naturals){ counts[c.suit]=(counts[c.suit]||0)+1; }
+    if (Object.values(counts).some(n=>n>2)) return {ok:false, why:'A set can hold at most two cards of one suit (two decks).'};
+    if (naturals.length + wilds > 8) return {ok:false, why:'A set cannot be longer than 8 cards.'};
+    if (cards.length < 3) return {ok:false, why:'A set needs at least 3 cards.'};
+    return {ok:true, rank, wilds};
+  } else {
+    const suit = naturals[0].suit;
+    if (naturals.some(c=>c.suit!==suit)) return {ok:false, why:'All natural cards in a run must be the same suit.'};
+    if (cards.length < 3) return {ok:false, why:'A run needs at least 3 cards.'};
+    let ranks = naturals.map(c=>c.rank).sort((a,b)=>a-b);
+    // an Ace may sit low (A-2-3) or high (Q-K-A): use whichever reading fits
+    if (ranks[0]===1 && runFits(ranks.map(r=>r===1?14:r), wilds)) ranks = ranks.map(r=>r===1?14:r);
+    if (!runFits(ranks, wilds)) return {ok:false, why:'Not a valid run — it must be consecutive within one suit (gaps can only be filled by wild cards).'};
+    return {ok:true, suit, wilds};
+  }
+}
+function runFits(ranks, wilds){
+  // ranks sorted ascending, Ace already placed; can wilds bridge the gaps
+  // and extend the ends inside A(1)..K(13)?
+  if (ranks[0] < 1 || ranks[ranks.length-1] > 14) return false;
+  if (new Set(ranks).size !== ranks.length) return false;
+  if (ranks[ranks.length-1] - ranks[0] + 1 > 14) return false;
+  const gaps = (ranks[ranks.length-1] - ranks[0] + 1) - ranks.length;
+  const leftover = wilds - gaps;
+  if (leftover < 0) return false;
+  const roomBelow = ranks[0] - 1;
+  const roomAbove = 14 - ranks[ranks.length-1];
+  if (leftover > roomBelow + roomAbove) return false;
+  return true;
+}
+function isLegalMeld(meld){ return describeMeld(meld).ok; }
+
+/* ---------- state ---------- */
+let G = null;
+const ui = { sel:new Set(), sort:'rank' };
+
+function newGame(names){
+  G = {
+    players: names.map((n,i)=>({name:n, hand:[], score:0, out:false, ai:n.startsWith('AI')})),
+    round: 0,            // 0-based index into STEPS
+    dealer: names.length-1,
+    turn: 0,
+    phase: 'draw',       // 'draw' | 'act' | 'roundover' | 'gameover'
+    stock: [], discard: [],
+    melds: [],           // {id, type, cards, owner}
+    log: [],
+    laidDown: false,     // has current player completed their step this round
+    lastDraw: null,
+    roundResult: null
+  };
+  for (const p of G.players) p.done = false;
+  startRound();
+}
+
+function startRound(){
+  const deck = shuffle(makeDeck());
+  G.stock = deck; G.discard = []; G.melds = []; G.roundResult = null;
+  G.phase = 'draw'; G.laidDown = false; G.lastDraw = null;
+  ui.sel.clear();
+  for (const p of G.players){ p.hand = []; p.out = false; p.done = false; }
+  G.turn = (G.dealer + 1) % G.players.length;
+  for (let i=0;i<HAND_SIZE;i++)
+    for (const p of G.players) p.hand.push(G.stock.pop());
+  G.discard.push(G.stock.pop());
+  addLog(`Round ${G.round+1} begins — step ${G.round+1}: ${stepText(G.round)}. ${G.players[G.turn].name} starts.`);
+  render();
+  if (cur().ai) setTimeout(aiRun, 700);
+}
+
+function addLog(t){ G.log.unshift(t); if (G.log.length>60) G.log.pop(); }
+
+// The player whose turn it is. In a room this is still the server's turn
+// order — callers that act for "me" use mySeat() instead.
+function cur(){ return G.players[G.turn]; }
+function mySeat(){ return ON.active ? ON.seat : G.turn; }
+function me(){ return G.players[mySeat()] || cur(); }
+
+/* ---------- drawing ---------- */
+function drawStock(){
+  if (G.phase!=='draw') return;
+  if (!G.stock.length) reshuffle();
+  if (!G.stock.length){ toast('The stock is empty — round is stuck. Restart.'); return; }
+  const c = G.stock.pop();
+  cur().hand.push(c);
+  G.lastDraw = c.id;
+  G.phase = 'act';
+  addLog(`${cur().name} drew from the stock.`);
+  render();
+}
+function reshuffle(){
+  if (G.discard.length <= 1) return;
+  const top = G.discard.pop();
+  G.stock = shuffle(G.discard);
+  G.discard = [top];
+  addLog('Stock ran out — the discard pile was reshuffled.');
+}
+function takeDiscard(){
+  if (ON.active){ onlineSend({ a:'draw', from:'discard' }); return; }
+  if (G.phase!=='draw') return;
+  if (!G.discard.length) return;
+  const c = G.discard.pop();
+  cur().hand.push(c);
+  G.lastDraw = c.id;
+  G.phase = 'act';
+  addLog(`${cur().name} took the ${cardName(c)} from the discard pile.`);
+  render();
+}
+
+/* ---------- melding ---------- */
+function selectionCards(){
+  // in a room the hand on screen is my own; cur() may be another player
+  const who = me();
+  if (!who || !who.hand) return [];
+  return who.hand.filter(c=>c && ui.sel.has(c.id));
+}
+function layDown(){
+  if (G.phase!=='act' || G.laidDown) return;
+  const chosen = selectionCards();
+  if (!chosen.length){ toast('Select the cards for your melds first.'); return; }
+  const plan = splitIntoMelds(chosen);
+  if (!plan.ok){ toast(plan.why); return; }
+  if (!stepMatches(plan.melds)){
+    toast(`That is not step ${G.round+1}. You need: ${stepText(G.round)}.`);
+    return;
+  }
+  for (const m of plan.melds){
+    G.melds.push({id:'m'+(uid++), type:m.type, cards:m.cards, owner:G.turn});
+    for (const c of m.cards) cur().hand = cur().hand.filter(h=>h.id!==c.id);
+  }
+  ui.sel.clear();
+  G.laidDown = true;
+  addLog(`${cur().name} laid down step ${G.round+1}: ${stepText(G.round)}.`);
+  if (!cur().hand.length){ finishRound(); return; }
+  render();
+}
+
+// Split a selection into melds: a partition search over every legal grouping,
+// returning the one that matches the current step if any does.
+function splitIntoMelds(cards){
+  const n = cards.length;
+  if (n < 3) return {ok:false, why:'A meld needs at least 3 cards.'};
+  const results = [];
+  const idx = cards.map((_,i)=>i);
+
+  function search(remaining, acc){
+    if (acc.length > 3) return;
+    if (!remaining.length){ results.push(acc.map(m=>({type:m.type, cards:m.cards.slice()}))); return; }
+    // every group that contains the first remaining card
+    const [first, ...rest] = remaining;
+    const k = rest.length;
+    for (let mask=0; mask < (1<<k); mask++){
+      const bits = [];
+      for (let b=0;b<k;b++) if (mask & (1<<b)) bits.push(rest[b]);
+      if (bits.length < 2) continue;               // need 3 cards total
+      const group = [first, ...bits].map(i=>cards[i]);
+      const others = rest.filter((_,b)=>!(mask & (1<<b)));
+      for (const type of ['set','run']){
+        if (isLegalMeld({type, cards:group})){
+          acc.push({type, cards:group});
+          search(others, acc);
+          acc.pop();
+        }
+      }
+    }
+  }
+  search(idx, []);
+
+  if (!results.length) return {ok:false, why:'Those cards do not form valid sets or runs.'};
+  const matching = results.find(r=>stepMatches(r));
+  if (matching) return {ok:true, melds:matching};
+  return {ok:true, melds:results[0]};
+}
+
+function stepMatches(melds){
+  const want = STEPS[G.round];
+  if (melds.length !== want.length) return false;
+  const pool = want.slice();
+  for (const m of melds){
+    const i = pool.findIndex(([len,type]) => type===m.type && m.cards.length>=len);
+    if (i<0) return false;
+    pool.splice(i,1);
+  }
+  return pool.length===0;
+}
+
+/* ---------- adding to melds on the table ---------- */
+function addToMeld(){
+  if (G.phase!=='act') return;
+  const chosen = selectionCards();
+  if (chosen.length !== 1){ toast('Select exactly one card, then press Add to meld.'); return; }
+  const c = chosen[0];
+  const targets = meldTargets(c);
+  if (!targets.length){ toast(`${cardName(c)} does not fit any meld on the table.`); return; }
+  if (targets.length===1){ doAdd(targets[0], c); return; }
+  ui.sel.clear();
+  ui.addCard = c.id;
+  render();
+  toast('Two melds can take it — press Add here on the one you want.');
+}
+function meldTargets(c){
+  return G.melds.filter(m=>isLegalMeld({type:m.type, cards:[...m.cards, c]}));
+}
+function doAdd(meld, c){
+  meld.cards.push(c);
+  cur().hand = cur().hand.filter(h=>h.id!==c.id);
+  ui.sel.clear(); ui.addCard = null;
+  addLog(`${cur().name} added ${cardName(c)} to a meld on the table.`);
+  if (!cur().hand.length){ finishRound(); return; }
+  render();
+}
+
+/* ---------- discard / round end ---------- */
+function discardSel(){
+  if (G.phase!=='act') return;
+  const chosen = selectionCards();
+  if (chosen.length !== 1){ toast('Select one card to discard.'); return; }
+  const c = chosen[0];
+  cur().hand = cur().hand.filter(h=>h.id!==c.id);
+  G.discard.push(c);
+  ui.sel.clear();
+  addLog(`${cur().name} discarded ${cardName(c)}.`);
+  // a player who has laid down and now holds no cards has gone out
+  if (!cur().hand.length && G.laidDown){ finishRound(); return; }
+  nextTurn();
+}
+function nextTurn(){
+  G.phase = 'draw'; G.laidDown = false; G.lastDraw = null; ui.sel.clear();
+  let guard = 0;
+  do { G.turn = (G.turn+1) % G.players.length; guard++; }
+  while (G.players[G.turn].out && guard < 20);
+  render();
+  if (cur().ai) setTimeout(aiRun, 700);
+}
+function finishRound(){
+  G.phase = 'roundover';
+  const outP = cur();
+  outP.out = true;
+  const res = {goOut: G.turn, rows:[]};
+  let anyNegative = false;
+  for (let i=0;i<G.players.length;i++){
+    const p = G.players[i];
+    let pts = i===G.turn ? 0 : handPts(p.hand);
+    if (i===G.turn) pts = -Math.min(stepPts(G.round), 25);
+    if (pts<0) anyNegative = true;
+    res.rows.push({name:p.name, pts, cards:i===G.turn?[]:p.hand.slice()});
+  }
+  if (!anyNegative) for (const r of res.rows) if (r.pts>0) r.pts += 25;
+  for (let i=0;i<G.players.length;i++) G.players[i].score += res.rows[i].pts;
+  G.roundResult = res;
+  addLog(`${outP.name} went out in round ${G.round+1}!`);
+  render();
+  showRoundOver();
+}
+function continueRound(){
+  G.round++;
+  if (G.round >= ROUNDS){ G.phase='gameover'; showGameOver(); return; }
+  G.dealer = (G.dealer+1) % G.players.length;
+  closeModal();
+  startRound();
+}
+
+/* ---------- simple computer opponent ---------- */
+// Looks for a legal way to lay down the current step (exact size first, then
+// oversized), plays it, adds what it can, then discards the least useful card.
+function combos(arr, size, limit){
+  const out = [];
+  (function walk(start, acc){
+    if (out.length >= limit) return;
+    if (acc.length === size){ out.push(acc.slice()); return; }
+    for (let i=start; i<arr.length; i++){ acc.push(arr[i]); walk(i+1, acc); acc.pop(); }
+  })(0, []);
+  return out;
+}
+// Find a legal way to lay down the step: look for each required meld in turn,
+// so a hand that can lay down is never missed just because the partition search
+// happened to return a different grouping first.
+function aiFindLaydown(hand){
+  const want = STEPS[G.round];
+  const taken = new Set();
+  const melds = [];
+  const search = (i)=>{
+    if (i === want.length) return true;
+    const [len, type] = want[i];
+    const pool = hand.filter(c=>!taken.has(c.id));
+    for (const group of combos(pool, len, 4000)){
+      if (!isLegalMeld({type, cards:group})) continue;
+      for (const c of group) taken.add(c.id);
+      melds.push({type, cards:group});
+      if (search(i+1)) return true;
+      melds.pop();
+      for (const c of group) taken.delete(c.id);
+    }
+    return false;
+  };
+  if (search(0)) return melds;
+  // oversized melds: try one meld larger than the step asks for
+  const over = (i, extra)=>{
+    if (i === want.length) return true;
+    const [len, type] = want[i];
+    const pool = hand.filter(c=>!taken.has(c.id));
+    for (let size = len + extra; size <= len + extra; size++){
+      for (const group of combos(pool, size, 4000)){
+        if (!isLegalMeld({type, cards:group})) continue;
+        for (const c of group) taken.add(c.id);
+        melds.push({type, cards:group});
+        if (over(i+1, extra)) return true;
+        melds.pop();
+        for (const c of group) taken.delete(c.id);
+      }
+    }
+    return false;
+  };
+  for (let extra = 1; extra <= 2; extra++){
+    taken.clear(); melds.length = 0;
+    if (over(0, extra)) return melds;
+  }
+  return null;
+}
+function aiPlay(){
+  if (!G || G.phase==='roundover' || G.phase==='gameover') return;
+  const p = cur();
+  if (!p.ai) return;
+  if (G.phase==='draw'){
+    // take the discard only if it completes the step (or, once laid down, fits a meld);
+    // otherwise draw from the stock
+    const top = G.discard[G.discard.length-1];
+    const completes = top && aiFindLaydown(p.hand.concat([top]));
+    const fits = top && G.laidDown && meldTargets(top).length > 0;
+    if (top && (completes || fits)) takeDiscard();
+    else drawStock();
+    if (!G || G.phase==='roundover') return;
+  }
+  if (G.phase!=='act') return;
+  // lay down if we can
+  if (!G.laidDown){
+    const melds = aiFindLaydown(p.hand);
+    if (melds){
+      for (const m of melds){
+        G.melds.push({id:'m'+(uid++), type:m.type, cards:m.cards, owner:G.turn});
+        for (const c of m.cards) p.hand = p.hand.filter(h=>h.id!==c.id);
+      }
+      G.laidDown = true;
+      addLog(`${p.name} laid down step ${G.round+1}: ${stepText(G.round)}.`);
+      if (!p.hand.length){ finishRound(); return; }
+    }
+  }
+  // add any card that fits a meld on the table
+  if (G.laidDown){
+    // add what fits, but keep one card back so we can still discard
+    let moved = true;
+    while (moved && p.hand.length > 1){
+      moved = false;
+      for (const c of p.hand.slice()){
+        const t = meldTargets(c)[0];
+        if (t && p.hand.length > 1){ doAdd(t, c); moved = true; if (G.phase==='roundover') return; break; }
+      }
+    }
+  }
+  // if only one card is left and we are laid down, throw it and go out
+  if (G.laidDown && p.hand.length === 1){
+    const c = p.hand[0];
+    p.hand = p.hand.filter(h=>h.id!==c.id);
+    G.discard.push(c);
+    addLog(`${p.name} discarded ${cardName(c)}.`);
+    finishRound();
+    return;
+  }
+  // discard the least useful card: lowest points, preferring cards that fit nothing
+  if (G.phase!=='act') return;
+  const scored = p.hand.slice().sort((a,b)=>{
+    // prefer to throw a card that fits nothing, and never the one we just drew
+    const fa = (a.id===G.lastDraw) ? 2 : (meldTargets(a).length ? 1 : 0);
+    const fb = (b.id===G.lastDraw) ? 2 : (meldTargets(b).length ? 1 : 0);
+    if (fa !== fb) return fa - fb;
+    return cardPts(a) - cardPts(b);
+  });
+  const c = scored[0];
+  if (!c){ nextTurn(); return; }
+  p.hand = p.hand.filter(h=>h.id!==c.id);
+  G.discard.push(c);
+  addLog(`${p.name} discarded ${cardName(c)}.`);
+  if (!p.hand.length && G.laidDown){ finishRound(); return; }
+  nextTurn();
+}
+function aiRun(){
+  if (!G || G.phase==='roundover' || G.phase==='gameover') return;
+  const p = cur();
+  if (!p.ai) return;
+  aiPlay();
+  if (G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai) setTimeout(aiRun, 700);
+}
+/* ---------- render ---------- */
+function cardEl(c, opts={}){
+  const d = document.createElement('div');
+  d.className = 'card' + (opts.sm?' sm':'');
+  if (!c) { d.classList.add('back'); if (opts.pickable) d.classList.add('pickable'); return d; }
+  if (c.joker){ d.classList.add('wild'); d.innerHTML = '<div class="r">JOKER</div><div class="mid">★</div><div class="s" style="text-align:right">JOKER</div>'; }
+  else {
+    if (isRed(c.suit)) d.classList.add('red');
+    if (isWildRank(c.rank)) d.classList.add('wild');
+    const rl = rankLabel(c.rank);
+    d.innerHTML = `<div class="r">${rl}</div><div class="mid">${c.suit}</div><div class="s" style="text-align:right">${rl}</div>`;
+    if (isWildRank(c.rank)) d.insertAdjacentHTML('beforeend','<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,18px);font-size:7px;letter-spacing:1px;opacity:.65">WILD</div>');
+  }
+  if (ui.sel.has(c.id)) d.classList.add('sel');
+  if (opts.pickable){ d.classList.add('pickable'); d.onclick = opts.onclick; }
+  return d;
+}
+function cardName(c){
+  if (c.joker) return 'a Joker';
+  return `${rankLabel(c.rank)}${c.suit}${isWildRank(c.rank)?' (wild)':''}`;
+}
+
+/* ---------- online room (server-driven) ---------- */
+// When a room is joined the server owns the game: it holds the deck and every
+// hand, and this page only sends actions and draws the snapshot it gets back.
+const ON = { active:false, connected:false, code:null, seat:0, state:null, name:'', shownSig:'' };
+
+function onlineRefresh(){
+  const st = ON.state;
+  if (!st || !ON.active) return;
+  // ignore a snapshot that arrives before the first deal (nothing to draw yet)
+  if (!st.started && !G){ renderWaitingOnly(); return; }
+  if (st.started){
+    G = {
+      players: st.players.map((p)=>({ name:p.name, score:p.score, out:p.out, ai:false,
+        hand: (p.hand || []).slice() })),
+      round: st.round, dealer: st.dealer, turn: st.turn, phase: st.phase,
+      stock: new Array(st.stock).fill(0),
+      discard: st.discardTop ? [st.discardTop] : [],
+      melds: st.melds || [], log: st.log || [],
+      laidDown: st.laidDown, lastDraw: null, roundResult: st.roundResult,
+    };
+    st.players.forEach((p,i)=>{ if (i !== ON.seat) G.players[i].hand = new Array(p.count).fill(null); });
+  }
+  render();
+  // the round-over / game-over panels are shown once, not re-opened on every refresh
+  const sig = st.started ? st.round + ':' + st.phase : '';
+  if (st.started && st.phase === 'roundover' && ON.shownSig !== sig){ ON.shownSig = sig; showRoundOver(); }
+  else if (st.started && st.phase === 'gameover' && ON.shownSig !== sig){ ON.shownSig = sig; showGameOver(); }
+  else if (st.started && st.phase !== 'roundover' && st.phase !== 'gameover'){
+    ON.shownSig = '';
+    // close a round-over / game-over panel once play has moved on (the other
+    // player pressed Next round)
+    const ov = document.getElementById('overlay');
+    if (ov && ov.classList.contains('show')) closeModal();
+  }
+}
+
+// While the room waits for players there is no game object; keep the waiting
+// panel up and the table empty.
+function renderWaitingOnly(){
+  const st = ON.state;
+  if (!st || !ON.active) return;
+  document.getElementById('roundInfo').innerHTML = 'Round <b>—</b> of ' + ROUNDS +
+    (ON.code ? ` · Room <b style="color:var(--gold)">${esc(ON.code)}</b>` : '');
+  const board = document.getElementById('board'); board.innerHTML = '';
+  document.getElementById('hand').innerHTML = '';
+  document.getElementById('melds').innerHTML = '<div class="mini">Waiting for the deal…</div>';
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('tableMsg').innerHTML = 'Waiting for players — share the room code.';
+  document.getElementById('hint').innerHTML = '';
+  document.getElementById('handInfo').textContent = '';
+  document.getElementById('stepBig').textContent = '—';
+  document.getElementById('stepNeed').textContent = '';
+  document.getElementById('status').innerHTML = 'Waiting for players…';
+  const st2 = document.getElementById('status2'); if (st2) st2.innerHTML = 'Waiting for players…';
+  ['btnMeld','btnDiscard','btnClear'].forEach(id=>{ const b = document.getElementById(id); if (b) b.disabled = true; });
+}
+
+function onlineSend(action){
+  if (!ON.active || !window.RRNet) return false;
+  if (!ON.connected){ toast('Still reconnecting — try again in a moment.'); return false; }
+  return window.RRNet.send(action);
+}
+
+function render(){
+  if (!G) return;
+  // header
+  document.getElementById('roundInfo').innerHTML = `Round <b>${Math.min(G.round+1,ROUNDS)}</b> of ${ROUNDS}` +
+    (ON.active && ON.code ? ` · Room <b style="color:var(--gold)">${esc(ON.code)}</b>` : '');
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  G.players.forEach((p,i)=>{
+    const d = document.createElement('div');
+    d.className = 'chip' + (i===G.turn && G.phase!=='roundover' && G.phase!=='gameover' ? ' turn':'') + (p.out?' done':'');
+    d.innerHTML = `<div class="n">${i===G.turn && G.phase!=='roundover' && G.phase!=='gameover'?'<span class="dot"></span>':''}${esc(p.name)}</div><div class="s">${p.score} pts · ${p.hand.length} cards</div>`;
+    board.appendChild(d);
+  });
+
+  // piles
+  const sc = document.getElementById('stockCard'); sc.innerHTML='';
+  if (G.stock.length) sc.appendChild(cardEl(null, {pickable: G.phase==='draw' && (!ON.active || G.turn === ON.seat)}));
+  else { const e=document.createElement('div'); e.className='card back'; e.style.opacity='.25'; sc.appendChild(e); }
+  document.getElementById('stockCount').textContent = G.stock.length ? `(${G.stock.length})` : '(empty)';
+  const dc = document.getElementById('discardCard'); dc.innerHTML='';
+  const top = G.discard[G.discard.length-1];
+  if (top){
+    const mine = !ON.active || G.turn === ON.seat;
+    const el = cardEl(top, {pickable: G.phase==='draw' && mine, onclick: takeDiscard});
+    dc.appendChild(el);
+  }
+  const discardN = (ON.active && ON.state) ? ON.state.discardCount : G.discard.length;
+  document.getElementById('discardCount').textContent = discardN ? `(${discardN})` : '';
+
+  const lv = document.getElementById('btnLeave');
+  if (lv) lv.style.display = (ON.active && ON.code) ? '' : 'none';
+  const rl = document.getElementById('roomLine');
+  if (rl){
+    if (ON.active && ON.code){
+      rl.style.display = '';
+      rl.innerHTML = `Room <b style="color:var(--gold)">${esc(ON.code)}</b> · you are <b>${esc(G.players[ON.seat] ? G.players[ON.seat].name : '')}</b>` +
+        (ON.connected ? '' : `<br><span class="mini" style="color:#ffb86b">Reconnecting…</span>`) +
+        `<br><span class="mini">Friends join with this code. Close the app and type the same name to come back.</span>`;
+    } else rl.style.display = 'none';
+  }
+
+  // In a room, the draw piles are only live on your own turn.
+  const canDraw = G.phase==='draw' && (!ON.active || G.turn === ON.seat);
+  document.getElementById('tableMsg').innerHTML = canDraw
+    ? `<b style="color:var(--gold)">${esc(cur().name)}</b>, draw a card: tap the stock or the discard pile.`
+    : (G.phase==='act' ? `<b style="color:var(--gold)">${esc(cur().name)}</b>, you may lay down, add to melds, then discard one card.`
+    : G.phase==='roundover' ? 'Round over.' : 'Game over.');
+
+  // hand — in a room I always see my own seat's cards, whoever's turn it is
+  const p = me();
+  const myTurn = !ON.active || (G.turn === ON.seat && ON.connected);
+  const hand = (p.hand || []).filter(c => c);
+  if (ui.sort==='rank') hand.sort((a,b)=> (a.joker?99:isWildRank(a.rank)?98:a.rank) - (b.joker?99:isWildRank(b.rank)?98:b.rank) || SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit));
+  else hand.sort((a,b)=> SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) || (a.joker?99:isWildRank(a.rank)?98:a.rank) - (b.joker?99:isWildRank(b.rank)?98:b.rank));
+  const handEl = document.getElementById('hand'); handEl.innerHTML='';
+  const canSel = G.phase==='act' && myTurn;
+  for (const c of hand){
+    handEl.appendChild(cardEl(c, {pickable:canSel, onclick:()=>{
+      if (ui.addCard){ const t = G.melds.find(m=>isLegalMeld({type:m.type, cards:[...m.cards,c]})); if (t){ doAdd(t,c); return; } }
+      ui.addCard = null;
+      if (ui.sel.has(c.id)) ui.sel.delete(c.id); else ui.sel.add(c.id);
+      render();
+    }}));
+  }
+  document.getElementById('handInfo').textContent = `${hand.length} cards · ${handPts(hand)} pts in hand`;
+
+  // hint
+  const hint = document.getElementById('hint');
+  const need = stepText(G.round);
+  if (!myTurn) hint.innerHTML = `<b style="color:var(--gold)">${esc(p.name)}</b> is taking a turn. You will see it here as soon as they finish.`;
+  else if (G.phase==='draw') hint.innerHTML = `Waiting for a draw.`;
+  else if (G.laidDown) hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
+  else hint.innerHTML = `Step ${G.round+1}: <b>${need}</b>. Select cards from your hand, then press <b>Lay down</b>. Select a single card and press <b>Add to meld</b> to put it on a meld.`;
+
+  // melds
+  const meldsEl = document.getElementById('melds'); meldsEl.innerHTML='';
+  if (!G.melds.length){ meldsEl.innerHTML = '<div class="mini">No melds on the table yet.</div>'; }
+  for (const m of G.melds){
+    const d = document.createElement('div'); d.className='meld';
+    const row = document.createElement('div'); row.className='mrow';
+    for (const c of m.cards) row.appendChild(cardEl(c,{sm:true}));
+    d.appendChild(row);
+    const cap = document.createElement('div'); cap.className='mcap';
+    const info = describeMeld(m);
+    cap.textContent = `${m.type==='set' ? `Set of ${rankLabel(info.rank||'')}s` : `Run of ${info.suit||''}`} · ${m.cards.length} cards`;
+    d.appendChild(cap);
+    if (ui.addCard && myTurn){
+      const b = document.createElement('button'); b.className='btn ghost'; b.style.cssText='margin-top:6px;padding:5px 10px;font-size:11px;width:100%';
+      b.textContent='Add here'; b.onclick=()=>{ const c=G.players[G.turn].hand.find(h=>h.id===ui.addCard); if(c) doAdd(m,c); };
+      d.appendChild(b);
+    }
+    meldsEl.appendChild(d);
+  }
+
+  // step panel
+  document.getElementById('stepBig').textContent = `Step ${G.round+1}`;
+  document.getElementById('stepNeed').textContent = need;
+  const needCount = stepPts(G.round);
+  document.getElementById('stepBar').style.width = Math.min(100, Math.round((G.laidDown?1:0)*100)) + '%';
+  const sl = document.getElementById('stepList'); sl.innerHTML='';
+  STEPS.forEach((s,i)=>{
+    const li = document.createElement('li');
+    li.className = i===G.round ? 'cur' : (i<G.round ? 'ok':'');
+    li.innerHTML = `<span>${i+1}</span><span>${s.map(([n,k])=>`${n} ${k}`).join(' + ')}</span>`;
+    sl.appendChild(li);
+  });
+
+  // actions
+  const sel = selectionCards();
+  const meldBtn = document.getElementById('btnMeld');
+  const live = G.phase==='act' && (!ON.active || (G.turn === ON.seat && ON.connected));
+  const canLay = live && !G.laidDown && sel.length>=3;
+  const canAdd = live && sel.length===1 && meldTargets(sel[0]).length>0;
+  const canDiscard = live && sel.length===1;
+  meldBtn.disabled = !(canLay || canAdd);
+  meldBtn.textContent = canAdd ? 'Add to meld' : 'Lay down';
+  document.getElementById('btnDiscard').disabled = !canDiscard;
+  document.getElementById('btnClear').disabled = !sel.length;
+  document.getElementById('actionNote').textContent = sel.length ? `${sel.length} selected · ${handPts(sel)} pts` : 'Tap cards in your hand to select them.';
+
+  const statusHtml =
+    G.phase==='roundover' ? 'Round complete.' :
+    G.phase==='gameover' ? 'Game complete.' :
+    `Turn: <b>${esc(cur().name)}</b> — ${G.phase==='draw'?'draw a card':'play or discard'}`;
+  document.getElementById('status').innerHTML = statusHtml;
+  const st2 = document.getElementById('status2');
+  if (st2) st2.innerHTML = statusHtml;
+
+  // log
+  const lg = document.getElementById('log');
+  lg.innerHTML = G.log.map(t=>`<div>${esc(t)}</div>`).join('');
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m])); }
+
+/* ---------- modals ---------- */
+function openModal(html){ const o=document.getElementById('overlay'); document.getElementById('modal').innerHTML=html; o.classList.add('show'); }
+function closeModal(){ document.getElementById('overlay').classList.remove('show'); }
+let toastT;
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2600); }
+
+function showRoundOver(){
+  const r = G.roundResult;
+  const rows = r.rows.map(row=>`<tr><td>${esc(row.name)}${row.pts<0?' 🏅':''}</td><td style="text-align:right">${row.pts>0?'+':''}${row.pts}</td><td style="text-align:right;opacity:.7">${G.players.find(p=>p.name===row.name).score}</td></tr>`).join('');
+  openModal(`
+    <h2>Round ${G.round+1} complete</h2>
+    <p>${esc(r.rows[r.goOut].name)} went out. Scores for this round:</p>
+    <table style="width:100%;font-size:13px;border-collapse:collapse">
+      <tr style="opacity:.6;font-size:11px;text-transform:uppercase;letter-spacing:1px"><th style="text-align:left">Player</th><th style="text-align:right">Round</th><th style="text-align:right">Total</th></tr>
+      ${rows}
+    </table>
+    <p class="mini" style="margin-top:12px">Go-out bonus: ${Math.min(stepPts(G.round),25)} points off. Hands that could not lay down: +25 penalty. Lowest total wins.</p>
+    <div class="row" style="margin-top:14px"><button class="btn" id="mNext">${G.round+1>=ROUNDS?'See final scores':'Next round'}</button></div>
+  `);
+  document.getElementById('mNext').onclick = ()=>{ if (ON.active){ onlineSend({ a:'continue' }); return; } continueRound(); };
+}
+function showGameOver(){
+  const sorted = G.players.map((p,i)=>({...p})).sort((a,b)=>a.score-b.score);
+  openModal(`
+    <h2>Game over 🏆</h2>
+    <p>Lowest total wins.</p>
+    <table style="width:100%;font-size:13.5px;border-collapse:collapse">
+      ${sorted.map((p,i)=>`<tr><td>${i+1}. ${esc(p.name)}</td><td style="text-align:right">${p.score} pts</td></tr>`).join('')}
+    </table>
+    <div class="row" style="margin-top:16px"><button class="btn" id="mNew">New game</button></div>
+  `);
+  document.getElementById('mNew').onclick = ()=>{ closeModal(); setupModal(); };
+}
+
+function setupModal(){
+  openModal(`
+    <h2>Russian Rummy</h2>
+    <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
+    <div class="field" style="margin-bottom:10px">
+      <label>Players (2–6)</label>
+      <select id="nPlayers">${[2,3,4,5,6].map(n=>`<option ${n===2?'selected':''}>${n}</option>`).join('')}</select>
+    </div>
+    <div class="field" style="margin-bottom:10px">
+      <label>Who is playing?</label>
+      <select id="seatMode">
+        <option value="human">People at this device</option>
+        <option value="onebot">Me vs 1 computer</option>
+        <option value="bots">Me vs computers</option>
+        <option value="online">Friends online — join by code</option>
+      </select>
+    </div>
+    <div id="names"></div>
+    <div id="onlineBox" style="display:none;margin-top:6px">
+      <div class="field" style="margin-bottom:8px">
+        <label>Your name (not needed to rejoin a room you are already in)</label>
+        <input id="oName" placeholder="Your name" maxlength="14">
+      </div>
+      <div class="field" style="margin-bottom:8px">
+        <label>Room code (leave blank to start a new room)</label>
+        <input id="oCode" placeholder="e.g. 4F2A" maxlength="4" style="text-transform:uppercase">
+      </div>
+      <p class="mini">Everyone joins with the same code. The room waits until you press <b>Deal</b>, then 2–6 players play one turn at a time — close the app and come back whenever you like. To rejoin after closing it, type the same name and code.</p>
+    </div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Deal</button><button class="btn ghost" id="mRules">Rules</button></div>
+  `);
+  const drawNames = ()=>{
+    const mode = document.getElementById('seatMode').value;
+    const total = +document.getElementById('nPlayers').value;
+    const box = document.getElementById('names'); box.innerHTML='';
+    const ob = document.getElementById('onlineBox');
+    if (ob) ob.style.display = mode === 'online' ? '' : 'none';
+    // the human seats the player fills in
+    const humans = mode === 'human' ? total : 1;
+    for (let i=0;i<humans;i++){
+      const f = document.createElement('div'); f.className='field'; f.style.marginBottom='8px';
+      f.innerHTML = `<label>Player ${i+1}</label><input id="pn${i}" placeholder="Player ${i+1}" maxlength="14" value="Player ${i+1}">`;
+      box.appendChild(f);
+    }
+    if (mode === 'online') return;
+    if (mode !== 'human'){
+      const note = document.createElement('div');
+      note.className = 'mini'; note.style.marginBottom='8px';
+      note.textContent = `The other ${total-1} seat${total-1===1?'':'s'} will be played by the computer.`;
+      box.appendChild(note);
+    }
+  };
+  document.getElementById('nPlayers').onchange = drawNames;
+  document.getElementById('seatMode').onchange = drawNames;
+  drawNames();
+  document.getElementById('mStart').onclick = ()=>{
+    const mode = document.getElementById('seatMode').value;
+    const total = +document.getElementById('nPlayers').value;
+    if (mode === 'online'){ startOnline(); return; }
+    const names = [];
+    const humans = mode === 'human' ? total : 1;
+    for (let i=0;i<humans;i++) names.push((document.getElementById('pn'+i).value||'').trim() || `Player ${i+1}`);
+    if (mode !== 'human') for (let i=humans;i<total;i++) names.push(total===2 ? 'AI' : `AI ${i}`);
+    closeModal();
+    newGame(names);
+  };
+  document.getElementById('mRules').onclick = rulesModal;
+}
+function rulesModal(){
+  openModal(`
+    <h2>How to play</h2>
+    <p style="opacity:1;font-size:13px">
+      <b>Deck:</b> 2 decks plus 4 jokers (2–6 players).<br>
+      <b>Deal:</b> 12 cards each; the rest is the stock, one card starts the discard pile.<br>
+      <b>Wild cards:</b> Jokers and all 2s. A wild can stand in for any card in a set or run.<br>
+      <b>A turn:</b> draw one card (stock or the top of the discard pile) → optionally lay down the round's step → optionally add cards to melds already on the table → discard one card.<br>
+      <b>Going out:</b> lay down your step and discard your last card. The round ends at once.<br>
+      <b>Scoring:</b> wild 20 · Ace 15 · King, Queen, Jack, 10 = 10 · 3–9 = 5.<br>
+      A player who went out scores 0 minus a bonus of up to 25; everyone else adds their hand to their total, and a hand that never laid down takes a +25 penalty. Lowest total after round 20 wins.
+    </p>
+    <p style="opacity:.9;font-size:12.5px;margin-top:6px"><b>The 20 steps</b> are listed in the right-hand panel and in the modal at the start of each round.</p>
+    <div class="row"><button class="btn" id="mClose">Close</button></div>
+  `);
+  document.getElementById('mClose').onclick = ()=>{
+    if (!G) setupModal(); else closeModal();
+  };
+}
+
+/* ---------- online room: connect, show the code, wait for players ---------- */
+// The browser remembers which seat you had in a room, so a reload or a closed
+// tab puts you back in the same seat without typing anything.
+function rememberSeat(code, seat, name){
+  try { localStorage.setItem('rr-seat-' + code, JSON.stringify({ seat, name })); } catch(e){}
+}
+function recallSeat(code){
+  try { return JSON.parse(localStorage.getItem('rr-seat-' + code) || 'null'); } catch(e){ return null; }
+}
+function forgetSeat(code){
+  try { localStorage.removeItem('rr-seat-' + code); } catch(e){}
+}
+
+function startOnline(){
+  const name = (document.getElementById('oName').value || '').trim().slice(0,14);
+  const code = (document.getElementById('oCode').value || '').trim().toUpperCase();
+  ON.name = name;
+  closeModal();
+  if (!window.RRNet){ toast('Room client did not load.'); setupModal(); return; }
+  // a remembered seat for this room (a reload) goes first
+  const mem = code ? recallSeat(code) : null;
+  const sendSeat = mem ? mem.seat : null;
+  const onState = (st)=>{
+    if (st.pickSeat){ pickSeatModal(st); return; }
+    ON.active = true; ON.connected = true; ON.code = st.code; ON.seat = st.seat; ON.state = st;
+    if (st.seat >= 0) rememberSeat(st.code, st.seat, (st.players[st.seat] || {}).name || name);
+    if (st.waiting){ waitingModal(st); return; }
+    closeModal();
+    onlineRefresh();
+  };
+  const onError = (msg)=>{ toast(msg); };
+  const onClosed = (msg)=>{ toast(msg); ON.connected = false; if (ON.active) onlineRefresh(); };
+  if (code) window.RRNet.join(code, name, onState, onError, onClosed, sendSeat);
+  else window.RRNet.create(name, onState, onError, onClosed);
+}
+
+// Join by code alone: the server sends the seats that are not connected right
+// now, and the player taps the one that is theirs.
+function pickSeatModal(st){
+  const rows = st.players.map((p, i)=>{
+    const open = (st.open || []).indexOf(i) >= 0;
+    return `<button class="btn ${open ? '' : 'ghost'}" data-seat="${i}" ${open ? '' : 'disabled'} style="width:100%;margin-bottom:6px;display:flex;justify-content:space-between">
+      <span>${esc(p.name)}</span><span class="mini">${open ? 'pick' : 'playing now'}</span></button>`;
+  }).join('');
+  openModal(`
+    <h2>Room ${esc(st.code)}</h2>
+    <p>Which player are you? Tap your name and you get your seat and your cards back.</p>
+    <div>${rows}</div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost" id="mCancel">Cancel</button></div>
+  `);
+  const m = document.getElementById('modal');
+  if (m && m.querySelectorAll){
+    m.querySelectorAll('[data-seat]').forEach(b=>{
+      b.onclick = ()=>{
+        const seat = +b.getAttribute('data-seat');
+        // ask again, this time naming the seat that is mine
+        if (window.RRNet && window.RRNet.reclaim) window.RRNet.reclaim(st.code, seat);
+      };
+    });
+  }
+  const c = document.getElementById('mCancel');
+  if (c) c.onclick = ()=>{ if (window.RRNet) window.RRNet.close(); ON.active = false; setupModal(); };
+}
+
+function waitingModal(st){
+  const seats = st.players.map((p,i)=>`<tr><td style="padding:3px 0">${esc(p.name)}${i===st.seat?' <span class="mini">(you)</span>':''}</td></tr>`).join('');
+  openModal(`
+    <h2>Room ${esc(st.code)}</h2>
+    <p>Share this code with your friends — they pick <b>Friends online</b>, type their name and this code.</p>
+    <div style="font-size:34px;letter-spacing:8px;text-align:center;color:var(--gold);font-weight:700;margin:6px 0 14px">${esc(st.code)}</div>
+    <table style="width:100%;font-size:13.5px;border-collapse:collapse">${seats}</table>
+    <p class="mini" style="margin-top:10px">${st.players.length} player${st.players.length===1?'':'s'} in the room. The deal starts as soon as someone else joins. Up to 6 players.</p>
+    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Waiting for players…</button></div>
+  `);
+  const b = document.getElementById('mStart');
+  if (b) b.disabled = true;
+}
+
+/* ---------- wiring ---------- */
+document.getElementById('stockPile').onclick = ()=>{ if (ON.active){ onlineSend({ a:'draw', from:'stock' }); return; } drawStock(); };
+// In a room the server applies every action, so the buttons send instead of running locally.
+document.getElementById('btnMeld').onclick = ()=>{
+  const s = selectionCards();
+  if (ON.active){
+    if (s.length===1 && meldTargets(s[0]).length) onlineSend({ a:'add', card:s[0].id });
+    else onlineSend({ a:'lay', cards:s.map(c=>c.id) });
+    ui.sel.clear(); return;
+  }
+  if (s.length===1 && meldTargets(s[0]).length) addToMeld(); else layDown();
+};
+document.getElementById('btnDiscard').onclick = ()=>{
+  if (ON.active){ onlineSend({ a:'discard', card:[...ui.sel][0] }); ui.sel.clear(); return; }
+  discardSel();
+};
+document.getElementById('btnClear').onclick = ()=>{ ui.sel.clear(); ui.addCard=null; render(); };
+document.getElementById('btnRestart').onclick = ()=>setupModal();
+document.getElementById('btnLeave').onclick = ()=>{
+  if (window.RRNet) window.RRNet.close();
+  ON.active = false; ON.code = null; ON.state = null; ON.shownSig = '';
+  toast('Left the room.');
+  setupModal();
+};
+document.getElementById('btnHelp').onclick = rulesModal;
+document.getElementById('btnSortRank').onclick = ()=>{ ui.sort='rank'; render(); };
+document.getElementById('btnSortSuit').onclick = ()=>{ ui.sort='suit'; render(); };
+document.getElementById('btnSortRank2').onclick = ()=>{ ui.sort='rank'; render(); };
+document.getElementById('btnSortSuit2').onclick = ()=>{ ui.sort='suit'; render(); };
+document.getElementById('overlay').onclick = e=>{ if (e.target.id==='overlay' && G) closeModal(); };
+
+/* ---------- phone: play in landscape, scroll the hand into view ---------- */
+function checkOrientation(){
+  const el = document.getElementById('rotate');
+  if (!el) return;
+  // phones held upright are the only case we block; tablets and desktops are wide enough
+  const upright = window.matchMedia('(orientation:portrait) and (max-width:600px) and (pointer:coarse)').matches;
+  el.classList.toggle('show', upright);
+  document.body.style.overflow = upright ? 'hidden' : '';
+}
+window.addEventListener('resize', checkOrientation);
+window.addEventListener('orientationchange', ()=>setTimeout(checkOrientation, 120));
+document.addEventListener('visibilitychange', checkOrientation);
+checkOrientation();
+
+// On a phone the hand scrolls sideways; keep the card just tapped in view.
+document.getElementById('hand').addEventListener('click', e=>{
+  const card = e.target.closest ? e.target.closest('.card') : null;
+  if (!card || !card.scrollIntoView) return;
+  const r = card.getBoundingClientRect();
+  if (r.left < 0 || r.right > (window.innerWidth || 0)){
+    card.scrollIntoView({inline:'center', block:'nearest', behavior:'smooth'});
+  }
+}, true);
+
+setupModal();
+
+/* ---------- native Android app (WebView): keep its back button inside the game ---------- */
+document.addEventListener('backbutton', ()=>{
+  const ov = document.getElementById('overlay');
+  if (ov && ov.classList.contains('show')){ closeModal(); return; }
+  if (typeof window.RRBack === 'function') window.RRBack();
+});
+
+/* ---------- offline: service worker + install prompt ---------- */
+if ('serviceWorker' in navigator && location.protocol !== 'file:'){
+  window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+}
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e=>{
+  e.preventDefault();
+  deferredInstall = e;
+  const b = document.getElementById('btnInstall');
+  if (b) b.style.display = '';
+});
+window.addEventListener('appinstalled', ()=>{
+  deferredInstall = null;
+  const b = document.getElementById('btnInstall');
+  if (b) b.style.display = 'none';
+});
+const installBtn = document.getElementById('btnInstall');
+if (installBtn){
+  // iOS Safari never fires beforeinstallprompt: show the button there too and
+  // explain the two-tap Add to Home Screen path.
+  // the Android app (WebView) and an installed PWA already are the app: no Install button
+  const inApp = /RRAndroid/.test(navigator.userAgent || '');
+  const standalone = inApp || window.matchMedia('(display-mode:fullscreen),(display-mode:standalone)').matches;
+  if (!standalone) installBtn.style.display = '';
+  installBtn.onclick = async ()=>{
+    if (!deferredInstall){ toast('In your browser menu choose “Add to Home Screen”.'); return; }
+    deferredInstall.prompt();
+    try { await deferredInstall.userChoice; } catch(e){}
+    deferredInstall = null;
+    installBtn.style.display = 'none';
+  };
+}
+</script>
+</body>
+</html>

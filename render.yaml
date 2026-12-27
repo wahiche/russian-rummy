@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: russian-rummy-room
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: RR_NO_SAVE
+        value: "1"

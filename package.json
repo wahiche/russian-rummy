@@ -1,0 +1,13 @@
+{
+  "name": "russian-rummy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Russian Rummy — card game with online rooms by code",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -451,9 +451,13 @@ function isLegalMeld(meld){ return describeMeld(meld).ok; }
 let G = null;
 const ui = { sel:new Set(), sort:'rank' };
 
-function newGame(names){
+function newGame(names, aiSeats){
+  // aiSeats: which seats the computer plays (optional; older callers can pass
+  // names starting with "AI" and those seats are still the computer's)
+  const bots = Array.isArray(aiSeats) ? aiSeats : null;
   G = {
-    players: names.map((n,i)=>({name:n, hand:[], score:0, out:false, ai:n.startsWith('AI')})),
+    players: names.map((n,i)=>({name:n, hand:[], score:0, out:false,
+      ai: bots ? bots.indexOf(i) >= 0 : n.startsWith('AI')})),
     round: 0,            // 0-based index into STEPS
     dealer: names.length-1,
     turn: 0,
@@ -1145,9 +1149,10 @@ function setupModal(){
     const names = [];
     const humans = mode === 'human' ? total : 1;
     for (let i=0;i<humans;i++) names.push((document.getElementById('pn'+i).value||'').trim() || (mode === 'computer' ? 'You' : `Player ${i+1}`));
-    if (mode !== 'human') for (let i=humans;i<total;i++) names.push(total===2 ? 'Computer' : `Computer ${i}`);
+    const bots = [];
+    if (mode !== 'human') for (let i=humans;i<total;i++){ names.push(total===2 ? 'Computer' : `Computer ${i}`); bots.push(i); }
     closeModal();
-    newGame(names);
+    newGame(names, bots);
   };
   document.getElementById('mRules').onclick = rulesModal;
 }

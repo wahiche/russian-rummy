@@ -19,7 +19,8 @@
       if (local) return [hosted];
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const here = proto + '//' + location.host + '/ws';
-      if (location.protocol === 'https:' || location.port === '8080') return [here];
+      if (location.protocol === 'https:') return [here, hosted];
+      if (location.port === '8080') return [here];
       // the dev server (62579): try this origin, the local room server, then the hosted one
       return [here, proto + '//' + location.hostname + ':8080/ws', hosted];
     },

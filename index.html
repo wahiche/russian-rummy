@@ -455,7 +455,7 @@ function newGame(names, aiSeats){
   // names starting with "AI" and those seats are still the computer's)
   const bots = Array.isArray(aiSeats) ? aiSeats : null;
   G = {
-    players: names.map((n,i)=>({name:n, hand:[], score:0, out:false,
+    players: names.map((n,i)=>({name:n, hand:[], score:0, out:false, laid:false,
       ai: bots ? bots.indexOf(i) >= 0 : n.startsWith('AI')})),
     round: 0,            // 0-based index into STEPS
     dealer: names.length-1,
@@ -477,7 +477,9 @@ function startRound(){
   G.stock = deck; G.discard = []; G.melds = []; G.roundResult = null;
   G.phase = 'draw'; G.laidDown = false; G.lastDraw = null;
   ui.sel.clear();
-  for (const p of G.players){ p.hand = []; p.out = false; p.done = false; }
+  // a fresh round: no player has gone out yet (out only marks the one who
+  // emptied their hand, and it must not carry over from the last round)
+  for (const p of G.players){ p.hand = []; p.out = false; p.done = false; p.laid = false; }
   G.turn = (G.dealer + 1) % G.players.length;
   for (let i=0;i<HAND_SIZE;i++)
     for (const p of G.players) p.hand.push(G.stock.pop());
@@ -494,6 +496,10 @@ function startRound(){
 function aiAutoRun(){
   if (!G || G.phase==='roundover' || G.phase==='gameover') return;
   if (!cur().ai) return;
+  // Work on a copy of the round: the bots play it out silently and only the
+  // finished state is shown. If the last bot to play went out, the score table
+  // and the "Next round" button come up straight away; the round number does
+  // not change until that button is pressed.
   let guard = 0;
   while (G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai && guard++ < 200){
     aiPlay();
@@ -510,6 +516,9 @@ function addLog(t){ G.log.unshift(t); if (G.log.length>60) G.log.pop(); }
 // The player whose turn it is. In a room this is still the server's turn
 // order — callers that act for "me" use mySeat() instead.
 function cur(){ return G.players[G.turn]; }
+// Has the player whose turn it is completed their step this round? Kept on the
+// player, so a bot's laid-down state never leaks into the human's turn.
+function hasLaid(){ const p = cur(); return !!(p && p.laid); }
 function mySeat(){ return ON.active ? ON.seat : G.turn; }
 function me(){ return G.players[mySeat()] || cur(); }
 
@@ -552,7 +561,7 @@ function selectionCards(){
   return who.hand.filter(c=>c && ui.sel.has(c.id));
 }
 function layDown(){
-  if (G.phase!=='act' || G.laidDown) return;
+  if (G.phase!=='act' || hasLaid()) return;
   const chosen = selectionCards();
   if (!chosen.length){ toast('Select the cards for your melds first.'); return; }
   const plan = splitIntoMelds(chosen);
@@ -566,7 +575,7 @@ function layDown(){
     for (const c of m.cards) cur().hand = cur().hand.filter(h=>h.id!==c.id);
   }
   ui.sel.clear();
-  G.laidDown = true;
+  cur().laid = true; G.laidDown = true;
   addLog(`${cur().name} laid down step ${G.round+1}: ${stepText(G.round)}.`);
   if (!cur().hand.length){ finishRound(); return; }
   render();
@@ -643,7 +652,7 @@ function doAdd(meld, c){
   cur().hand = cur().hand.filter(h=>h.id!==c.id);
   ui.sel.clear(); ui.addCard = null;
   addLog(`${cur().name} added ${cardName(c)} to a meld on the table.`);
-  if (!cur().hand.length){ finishRound(); return; }
+  if (!cur().hand.length && hasLaid()){ finishRound(); return; }
   render();
 }
 
@@ -658,7 +667,7 @@ function discardSel(){
   ui.sel.clear();
   addLog(`${cur().name} discarded ${cardName(c)}.`);
   // a player who has laid down and now holds no cards has gone out
-  if (!cur().hand.length && G.laidDown){ finishRound(); return; }
+  if (!cur().hand.length && hasLaid()){ finishRound(); return; }
   nextTurn();
 }
 function nextTurn(){
@@ -763,27 +772,27 @@ function aiPlay(){
     // otherwise draw from the stock
     const top = G.discard[G.discard.length-1];
     const completes = top && aiFindLaydown(p.hand.concat([top]));
-    const fits = top && G.laidDown && meldTargets(top).length > 0;
+    const fits = top && p.laid && meldTargets(top).length > 0;
     if (top && (completes || fits)) takeDiscard();
     else drawStock();
     if (!G || G.phase==='roundover') return;
   }
   if (G.phase!=='act') return;
   // lay down if we can
-  if (!G.laidDown){
+  if (!p.laid){
     const melds = aiFindLaydown(p.hand);
     if (melds){
       for (const m of melds){
         G.melds.push({id:'m'+(uid++), type:m.type, cards:m.cards, owner:G.turn});
         for (const c of m.cards) p.hand = p.hand.filter(h=>h.id!==c.id);
       }
-      G.laidDown = true;
+      p.laid = true;
       addLog(`${p.name} laid down step ${G.round+1}: ${stepText(G.round)}.`);
       if (!p.hand.length){ finishRound(); return; }
     }
   }
   // add any card that fits a meld on the table
-  if (G.laidDown){
+  if (p.laid){
     // add what fits, but keep one card back so we can still discard
     let moved = true;
     while (moved && p.hand.length > 1){
@@ -795,7 +804,7 @@ function aiPlay(){
     }
   }
   // if only one card is left and we are laid down, throw it and go out
-  if (G.laidDown && p.hand.length === 1){
+  if (p.laid && p.hand.length === 1){
     const c = p.hand[0];
     p.hand = p.hand.filter(h=>h.id!==c.id);
     G.discard.push(c);
@@ -817,7 +826,7 @@ function aiPlay(){
   p.hand = p.hand.filter(h=>h.id!==c.id);
   G.discard.push(c);
   addLog(`${p.name} discarded ${cardName(c)}.`);
-  if (!p.hand.length && G.laidDown){ finishRound(); return; }
+  if (!p.hand.length && p.laid){ finishRound(); return; }
   nextTurn();
 }
 function aiRun(){ aiAutoRun(); }
@@ -855,7 +864,7 @@ function onlineRefresh(){
   if (!st.started && !G){ renderWaitingOnly(); return; }
   if (st.started){
     G = {
-      players: st.players.map((p)=>({ name:p.name, score:p.score, out:p.out, ai:false,
+      players: st.players.map((p)=>({ name:p.name, score:p.score, out:p.out, ai:false, laid:false,
         hand: (p.hand || []).slice() })),
       round: st.round, dealer: st.dealer, turn: st.turn, phase: st.phase,
       stock: new Array(st.stock).fill(0),
@@ -980,7 +989,7 @@ function render(){
   const need = stepText(G.round);
   if (!myTurn) hint.innerHTML = `<b style="color:var(--gold)">${esc(p.name)}</b> is taking a turn. You will see it here as soon as they finish.`;
   else if (G.phase==='draw') hint.innerHTML = `Waiting for a draw.`;
-  else if (G.laidDown) hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
+  else if (p.laid) hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
   else hint.innerHTML = `Step ${G.round+1}: <b>${need}</b>. Select cards from your hand, then press <b>Lay down</b>. Select a single card and press <b>Add to meld</b> to put it on a meld.`;
 
   // melds
@@ -1007,7 +1016,7 @@ function render(){
   document.getElementById('stepBig').textContent = `Step ${G.round+1}`;
   document.getElementById('stepNeed').textContent = need;
   const needCount = stepPts(G.round);
-  document.getElementById('stepBar').style.width = Math.min(100, Math.round((G.laidDown?1:0)*100)) + '%';
+  document.getElementById('stepBar').style.width = Math.min(100, Math.round(((p && p.laid)?1:0)*100)) + '%';
   const sl = document.getElementById('stepList'); sl.innerHTML='';
   STEPS.forEach((s,i)=>{
     const li = document.createElement('li');
@@ -1020,7 +1029,7 @@ function render(){
   const sel = selectionCards();
   const meldBtn = document.getElementById('btnMeld');
   const live = G.phase==='act' && (!ON.active || (G.turn === ON.seat && ON.connected));
-  const canLay = live && !G.laidDown && sel.length>=3;
+  const canLay = live && !(p && p.laid) && sel.length>=3;
   const canAdd = live && sel.length===1 && meldTargets(sel[0]).length>0;
   const canDiscard = live && sel.length===1;
   meldBtn.disabled = !(canLay || canAdd);

@@ -130,7 +130,7 @@ function snapshot(room, seat){
     open,
     maxPlayers: room.maxPlayers || 6, host: room.host || 0,
     phase: G.phase, round: G.round, turn: G.turn,
-    dealer: G.dealer, laidDown: G.laidDown,
+    dealer: G.dealer, laidDown: !!(G.players[G.turn] && G.players[G.turn].laid),
     players,
     stock: G.stock.length,
     discardTop: G.discard.length ? G.discard[G.discard.length-1] : null,
@@ -171,7 +171,7 @@ function applyAction(room, seat, a){
     if (!E.selectionCards().length) return 'Those cards are not in your hand.';
     const before = G.melds.length;
     E.layDown();
-    if (G.melds.length === before && !G.laidDown) return 'That is not step ' + (G.round+1) + ': you need ' + E.stepText(G.round) + '.';
+    if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) return 'That is not step ' + (G.round+1) + ': you need ' + E.stepText(G.round) + '.';
     // going out ends the round; the round result is now waiting for "next round"
     if (G.phase === 'roundover' && G.roundResult){
       // fall through: the snapshot carries roundResult

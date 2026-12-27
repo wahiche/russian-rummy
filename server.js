@@ -340,6 +340,10 @@ function handleMessage(ws, m){
       return;
     }
     sockets.set(ws, { code, seat, ws });
+    // the room deals itself as soon as a second player sits down
+    if (!room.started && room.names.length >= 2){
+      try { startRoom(room); } catch(e){ console.log('auto-start failed', e && e.message); }
+    }
     // tell everyone about the seat that just came online (or the one that was
     // freed), then send this player their own snapshot
     broadcast(room);

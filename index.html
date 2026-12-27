@@ -1064,17 +1064,16 @@ function setupModal(){
     <h2>Russian Rummy</h2>
     <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
     <div class="field" style="margin-bottom:10px">
-      <label>Players (2–6)</label>
-      <select id="nPlayers">${[2,3,4,5,6].map(n=>`<option ${n===2?'selected':''}>${n}</option>`).join('')}</select>
-    </div>
-    <div class="field" style="margin-bottom:10px">
       <label>Who is playing?</label>
       <select id="seatMode">
+        <option value="online" selected>Friends online — room code</option>
         <option value="human">People at this device</option>
-        <option value="onebot">Me vs 1 computer</option>
-        <option value="bots">Me vs computers</option>
-        <option value="online">Friends online — join by code</option>
+        <option value="computer">Me vs computer</option>
       </select>
+    </div>
+    <div class="field" style="margin-bottom:10px" id="nPlayersRow">
+      <label>Players (2–6)</label>
+      <select id="nPlayers">${[2,3,4,5,6].map(n=>`<option ${n===2?'selected':''}>${n}</option>`).join('')}</select>
     </div>
     <div id="names"></div>
     <div id="onlineBox" style="display:none;margin-top:6px">
@@ -1083,33 +1082,56 @@ function setupModal(){
         <input id="oName" placeholder="Your name" maxlength="14">
       </div>
       <div class="field" style="margin-bottom:8px">
-        <label>Room code (leave blank to start a new room)</label>
-        <input id="oCode" placeholder="e.g. 4F2A" maxlength="4" style="text-transform:uppercase">
+        <label>Room code — already made for you, or type a friend's code</label>
+        <input id="oCode" placeholder="new room" maxlength="4" style="text-transform:uppercase">
       </div>
-      <p class="mini">Everyone joins with the same code. The room waits until you press <b>Deal</b>, then 2–6 players play one turn at a time — close the app and come back whenever you like. To rejoin after closing it, type the same name and code.</p>
+      <p class="mini">Your own code is filled in when you press <b>Deal</b>. Friends pick <b>Friends online</b>, type their name and this code, and the deal starts as soon as someone else joins. Up to 6 players, one turn at a time — close the app and come back whenever you like.</p>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Deal</button><button class="btn ghost" id="mRules">Rules</button></div>
   `);
+  // a room code is made for you as soon as "Friends online" is shown, so the
+  // page is already a room you can hand out; typing a friend's code joins theirs
+  let myCode = '';
+  const newCode = ()=>{
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let c = '';
+    for (let i=0;i<4;i++) c += abc[Math.floor(Math.random()*abc.length)];
+    return c;
+  };
   const drawNames = ()=>{
     const mode = document.getElementById('seatMode').value;
     const total = +document.getElementById('nPlayers').value;
     const box = document.getElementById('names'); box.innerHTML='';
     const ob = document.getElementById('onlineBox');
     if (ob) ob.style.display = mode === 'online' ? '' : 'none';
-    // the human seats the player fills in
-    const humans = mode === 'human' ? total : 1;
-    for (let i=0;i<humans;i++){
-      const f = document.createElement('div'); f.className='field'; f.style.marginBottom='8px';
-      f.innerHTML = `<label>Player ${i+1}</label><input id="pn${i}" placeholder="Player ${i+1}" maxlength="14" value="Player ${i+1}">`;
-      box.appendChild(f);
+    // "Players" only matters for people at this device and vs computer
+    const npRow = document.getElementById('nPlayersRow');
+    if (npRow) npRow.style.display = mode === 'human' ? '' : (mode === 'computer' ? '' : 'none');
+    if (mode === 'online'){
+      const codeEl = document.getElementById('oCode');
+      if (codeEl && !codeEl.value && !codeEl.dataset.touched){
+        myCode = myCode || newCode();
+        codeEl.value = myCode;
+      }
+      if (codeEl && !codeEl.oninput) codeEl.oninput = ()=>{ codeEl.dataset.touched = codeEl.value.trim().toUpperCase() !== myCode ? '1' : ''; };
+      return;
     }
-    if (mode === 'online') return;
-    if (mode !== 'human'){
-      const note = document.createElement('div');
-      note.className = 'mini'; note.style.marginBottom='8px';
-      note.textContent = `The other ${total-1} seat${total-1===1?'':'s'} will be played by the computer.`;
-      box.appendChild(note);
+    if (mode === 'human'){
+      for (let i=0;i<total;i++){
+        const f = document.createElement('div'); f.className='field'; f.style.marginBottom='8px';
+        f.innerHTML = `<label>Player ${i+1}</label><input id="pn${i}" placeholder="Player ${i+1}" maxlength="14" value="Player ${i+1}">`;
+        box.appendChild(f);
+      }
+      return;
     }
+    // me vs computer: you are player 1, the rest of the seats are the computer
+    const f = document.createElement('div'); f.className='field'; f.style.marginBottom='8px';
+    f.innerHTML = `<label>Your name</label><input id="pn0" placeholder="You" maxlength="14" value="You">`;
+    box.appendChild(f);
+    const note = document.createElement('div');
+    note.className = 'mini'; note.style.marginBottom='8px';
+    note.textContent = total === 2 ? 'You and the computer.' : `You and ${total-1} computer players.`;
+    box.appendChild(note);
   };
   document.getElementById('nPlayers').onchange = drawNames;
   document.getElementById('seatMode').onchange = drawNames;
@@ -1120,8 +1142,8 @@ function setupModal(){
     if (mode === 'online'){ startOnline(); return; }
     const names = [];
     const humans = mode === 'human' ? total : 1;
-    for (let i=0;i<humans;i++) names.push((document.getElementById('pn'+i).value||'').trim() || `Player ${i+1}`);
-    if (mode !== 'human') for (let i=humans;i<total;i++) names.push(total===2 ? 'AI' : `AI ${i}`);
+    for (let i=0;i<humans;i++) names.push((document.getElementById('pn'+i).value||'').trim() || (mode === 'computer' ? 'You' : `Player ${i+1}`));
+    if (mode !== 'human') for (let i=humans;i<total;i++) names.push(total===2 ? 'Computer' : `Computer ${i}`);
     closeModal();
     newGame(names);
   };

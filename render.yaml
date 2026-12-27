@@ -3,7 +3,7 @@ services:
     name: russian-rummy-room
     runtime: node
     plan: free
-    buildCommand: ""
+    buildCommand: npm install
     startCommand: node server.js
     envVars:
       - key: RR_NO_SAVE

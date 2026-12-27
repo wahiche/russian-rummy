@@ -2310,22 +2310,44 @@
   `);
         document.getElementById('mNew').onclick = () => {
           closeModal();
-          setupModal();
+          chooseGameModal();
         };
       }
 
-      function setupModal() {
+      function chooseGameModal() {
         openModal(`
     <h2>Russian Rummy</h2>
-    <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
-    <div class="field" style="margin-bottom:10px">
+    <p>Start a new game or join a friend's room.</p>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="mNewGame">New game</button>
+      <button class="btn ghost" id="mJoinGame">Join game</button>
+    </div>
+  `);
+        document.getElementById('mNewGame').onclick = () =>
+          setupModal('new');
+        document.getElementById('mJoinGame').onclick = () =>
+          setupModal('join');
+      }
+
+      function setupModal(flow) {
+        const joining = flow === 'join';
+        const modeField = joining
+          ? `<div class="field" style="margin-bottom:10px"><label>Game type</label><div>Friends online</div><input id="seatMode" type="hidden" value="online"></div>`
+          : `<div class="field" style="margin-bottom:10px">
       <label>Who is playing?</label>
       <select id="seatMode">
         <option value="online" selected>Friends online — room code</option>
         <option value="human">People at this device</option>
         <option value="computer">Me vs computer</option>
       </select>
-    </div>
+    </div>`;
+        const onlineInstructions = joining
+          ? `Enter your name and the code shared by the host. The game starts automatically when all players have joined.`
+          : `Choose <b>Friends online</b> to create a room. Share its code with friends; the game starts automatically when all selected players have joined.`;
+        openModal(`
+    <h2>Russian Rummy</h2>
+    <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
+    ${modeField}
     <div class="field" style="margin-bottom:10px" id="nPlayersRow">
       <label id="nPlayersLbl">Players (2–6)</label>
       <select id="nPlayers">${[2, 3, 4, 5, 6].map((n) => `<option ${n === 2 ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -2336,24 +2358,14 @@
         <label>Your name (not needed to rejoin a room you are already in)</label>
         <input id="oName" placeholder="Your name" maxlength="14">
       </div>
-      <div class="field" style="margin-bottom:8px">
-        <label>Room code — already made for you, or type a friend's code</label>
-        <input id="oCode" placeholder="new room" maxlength="4" style="text-transform:uppercase">
+      <div class="field" style="margin-bottom:8px" id="onlineCodeRow">
+        <label>Room code</label>
+        <input id="oCode" placeholder="Enter the host's code" maxlength="4" autocomplete="off" style="text-transform:uppercase">
       </div>
-      <p class="mini">Your code is filled in for you. Friends pick <b>Friends online</b>, type their name and this code, and the room shows how many have joined. You are the host: the deal starts when you press <b>Deal</b>, up to the player limit above. One turn at a time — close the app and come back whenever you like.</p>
+      <p class="mini">${onlineInstructions} One turn at a time — close the app and come back whenever you like.</p>
     </div>
-    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Deal</button><button class="btn ghost" id="mRules">Rules</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">${joining ? 'Join game' : 'Create game'}</button><button class="btn ghost" id="mRules">Rules</button></div>
   `);
-        // a room code is made for you as soon as "Friends online" is shown, so the
-        // page is already a room you can hand out; typing a friend's code joins theirs
-        let myCode = '';
-        const newCode = () => {
-          const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-          let c = '';
-          for (let i = 0; i < 4; i++)
-            c += abc[Math.floor(Math.random() * abc.length)];
-          return c;
-        };
         const drawNames = () => {
           const mode = document.getElementById('seatMode').value;
           const total = +document.getElementById('nPlayers').value;
@@ -2363,29 +2375,26 @@
           if (ob) ob.style.display = mode === 'online' ? '' : 'none';
           // "Players" is the seat count for local modes and the room's cap for online
           const npRow = document.getElementById('nPlayersRow');
-          if (npRow) npRow.style.display = '';
+          if (npRow) npRow.style.display = joining ? 'none' : '';
           const lbl = document.getElementById('nPlayersLbl');
           if (lbl)
             lbl.textContent =
               mode === 'online'
                 ? 'Max players in the room (2–6)'
                 : 'Players (2–6)';
-          if (mode === 'online') {
-            const codeEl = document.getElementById('oCode');
-            if (codeEl && !codeEl.value && !codeEl.dataset.touched) {
-              myCode = myCode || newCode();
-              codeEl.value = myCode;
-            }
-            if (codeEl && !codeEl.oninput)
-              codeEl.oninput = () => {
-                codeEl.dataset.touched =
-                  codeEl.value.trim() &&
-                  codeEl.value.trim().toUpperCase() !== myCode
-                    ? '1'
-                    : '';
-              };
-            return;
-          }
+          const codeRow = document.getElementById('onlineCodeRow');
+          if (codeRow)
+            codeRow.style.display =
+              mode === 'online' && joining ? '' : 'none';
+          const start = document.getElementById('mStart');
+          if (start)
+            start.textContent =
+              mode === 'online'
+                ? joining
+                  ? 'Join game'
+                  : 'Create game'
+                : 'Deal';
+          if (mode === 'online') return;
           if (mode === 'human') {
             for (let i = 0; i < total; i++) {
               const f = document.createElement('div');
@@ -2418,7 +2427,7 @@
           const mode = document.getElementById('seatMode').value;
           const total = +document.getElementById('nPlayers').value;
           if (mode === 'online') {
-            startOnline();
+            startOnline(joining);
             return;
           }
           const names = [];
@@ -2484,7 +2493,7 @@
         } catch (e) {}
       }
 
-      function startOnline() {
+      function startOnline(joining) {
         const name = (document.getElementById('oName').value || '')
           .trim()
           .slice(0, 14);
@@ -2492,19 +2501,19 @@
           .trim()
           .toUpperCase();
         const maxP = +(document.getElementById('nPlayers') || {}).value || 6;
+        if (joining && !code) {
+          toast('Enter the room code to join a game.');
+          return;
+        }
         ON.name = name;
         closeModal();
         if (!window.RRNet) {
           toast('Room client did not load.');
-          setupModal();
+          setupModal(joining ? 'join' : 'new');
           return;
         }
-        // the code box is pre-filled with a suggestion: only a code you typed
-        // yourself means "join an existing room"; otherwise create a new one
-        const codeEl = document.getElementById('oCode');
-        const typed = !!(codeEl && codeEl.dataset.touched);
         // a remembered seat for this room (a reload) goes first
-        const mem = code ? recallSeat(code) : null;
+        const mem = joining ? recallSeat(code) : null;
         const sendSeat = mem ? mem.seat : null;
         const onState = (st) => {
           if (st.pickSeat) {
@@ -2533,14 +2542,14 @@
         // go back to the setup dialog so the code or name can be fixed
         const onError = (msg) => {
           toast(msg);
-          setupModal();
+          setupModal(joining ? 'join' : 'new');
         };
         const onClosed = (msg) => {
           toast(msg);
           ON.connected = false;
           if (ON.active) onlineRefresh();
         };
-        if (code && typed)
+        if (joining)
           window.RRNet.join(code, name, onState, onError, onClosed, sendSeat);
         else window.RRNet.create(name, onState, onError, onClosed, maxP);
       }
@@ -2577,14 +2586,13 @@
           c.onclick = () => {
             if (window.RRNet) window.RRNet.close();
             ON.active = false;
-            setupModal();
+            chooseGameModal();
           };
       }
 
       function waitingModal(st) {
         const maxP = st.maxPlayers || 6;
         const hostSeat = st.host == null ? 0 : st.host;
-        const iAmHost = st.seat === hostSeat;
         const joined = st.players.length;
         const seats = st.players
           .map(
@@ -2602,15 +2610,9 @@
     <p>Share this code with your friends — they pick <b>Friends online</b>, type their name and this code.</p>
     <div style="font-size:34px;letter-spacing:8px;text-align:center;color:var(--gold);font-weight:700;margin:6px 0 14px">${esc(st.code)}</div>
     <table style="width:100%;font-size:13.5px;border-collapse:collapse">${seats}${free.join('')}</table>
-    <p class="mini" style="margin-top:10px"><b>${joined} of ${maxP}</b> joined.${iAmHost ? (joined < 2 ? ' Wait for at least one more player, then press Deal.' : ' Press Deal when everyone is in.') : ' The host presses Deal when everyone is in.'}</p>
-    <div class="row" style="margin-top:14px"><button class="btn" id="mStart" ${iAmHost && joined >= 2 ? '' : 'disabled'}>${iAmHost ? 'Deal' : 'Waiting for the host…'}</button><button class="btn ghost" id="mLeave">Leave room</button></div>
+    <p class="mini" style="margin-top:10px"><b>${joined} of ${maxP}</b> joined. The game starts automatically when all players have joined.</p>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="mLeave">Leave room</button></div>
   `);
-        const b = document.getElementById('mStart');
-        // the host's Deal: the room is already connected (ON.active is true), send 'start'
-        if (b && !b.disabled)
-          b.onclick = () => {
-            if (window.RRNet) window.RRNet.send({ a: 'start' });
-          };
         const lv = document.getElementById('mLeave');
         if (lv)
           lv.onclick = () => {
@@ -2618,7 +2620,7 @@
             ON.active = false;
             ON.connected = false;
             ON.code = null;
-            setupModal();
+            chooseGameModal();
           };
       }
 
@@ -2656,7 +2658,7 @@
         ui.addCard = null;
         render();
       };
-      document.getElementById('btnRestart').onclick = () => setupModal();
+      document.getElementById('btnRestart').onclick = () => chooseGameModal();
       document.getElementById('btnLeave').onclick = () => {
         if (window.RRNet) window.RRNet.close();
         ON.active = false;
@@ -2664,7 +2666,7 @@
         ON.state = null;
         ON.shownSig = '';
         toast('Left the room.');
-        setupModal();
+        chooseGameModal();
       };
       document.getElementById('btnHelp').onclick = rulesModal;
       document.getElementById('btnSortRank').onclick = () => {
@@ -2723,7 +2725,7 @@
         true,
       );
 
-      setupModal();
+      chooseGameModal();
 
       /* ---------- native Android app (WebView): keep its back button inside the game ---------- */
       document.addEventListener('backbutton', () => {

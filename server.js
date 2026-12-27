@@ -152,11 +152,10 @@ function broadcast(room){
 
 /* ---- apply one action on the server, for the seat that sent it ---- */
 function applyAction(room, seat, a){
-  // Deal can be pressed by any seated player while the room is still waiting.
   if (a.a === 'start'){
     if (room.started) return 'The game has already started.';
     if (seat !== (room.host || 0)) return 'Only the host can deal.';
-    if (room.names.length < 2) return 'Wait for at least one more player.';
+    if (room.names.length < (room.maxPlayers || 6)) return 'Wait for all players to join.';
     startRoom(room);
     return null;
   }
@@ -345,8 +344,12 @@ function handleMessage(ws, m){
       return;
     }
     sockets.set(ws, { code, seat, ws });
+    if (!room.started && room.names.length >= (room.maxPlayers || 6)){
+      startRoom(room);
+      saveRooms();
+    }
     // tell everyone about the seat that just came online (or the one that was
-    // freed), then send this player their own snapshot
+    // filled the room), then send this player their own snapshot
     broadcast(room);
     ws.send(JSON.stringify(snapshot(room, seat)));
     return;

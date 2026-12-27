@@ -13,7 +13,7 @@ HTTPS address, so friends can join a room by code from any phone.
    · Instance type: Free.
 4. Add environment variable `RR_NO_SAVE` = `1` (Render's free disk is wiped on
    every restart; rooms live in memory instead).
-5. Render gives you `https://<name>.onrender.com` — open it and press Deal.
+5. Render gives you `https://<name>.onrender.com` — choose **New game** → **Friends online**, then share the room code. The game starts automatically when the selected number of players have joined.
 
 `render.yaml` in this folder can do steps 3–4 for you if you use "New → Blueprint".
 

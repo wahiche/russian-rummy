@@ -1072,7 +1072,7 @@ function setupModal(){
       </select>
     </div>
     <div class="field" style="margin-bottom:10px" id="nPlayersRow">
-      <label>Players (2–6)</label>
+      <label id="nPlayersLbl">Players (2–6)</label>
       <select id="nPlayers">${[2,3,4,5,6].map(n=>`<option ${n===2?'selected':''}>${n}</option>`).join('')}</select>
     </div>
     <div id="names"></div>
@@ -1085,7 +1085,7 @@ function setupModal(){
         <label>Room code — already made for you, or type a friend's code</label>
         <input id="oCode" placeholder="new room" maxlength="4" style="text-transform:uppercase">
       </div>
-      <p class="mini">Your own code is filled in when you press <b>Deal</b>. Friends pick <b>Friends online</b>, type their name and this code, and the deal starts as soon as someone else joins. Up to 6 players, one turn at a time — close the app and come back whenever you like.</p>
+      <p class="mini">Your code is filled in for you. Friends pick <b>Friends online</b>, type their name and this code, and the room shows how many have joined. You are the host: the deal starts when you press <b>Deal</b>, up to the player limit above. One turn at a time — close the app and come back whenever you like.</p>
     </div>
     <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Deal</button><button class="btn ghost" id="mRules">Rules</button></div>
   `);
@@ -1104,9 +1104,11 @@ function setupModal(){
     const box = document.getElementById('names'); box.innerHTML='';
     const ob = document.getElementById('onlineBox');
     if (ob) ob.style.display = mode === 'online' ? '' : 'none';
-    // "Players" only matters for people at this device and vs computer
+    // "Players" is the seat count for local modes and the room's cap for online
     const npRow = document.getElementById('nPlayersRow');
-    if (npRow) npRow.style.display = mode === 'human' ? '' : (mode === 'computer' ? '' : 'none');
+    if (npRow) npRow.style.display = '';
+    const lbl = document.getElementById('nPlayersLbl');
+    if (lbl) lbl.textContent = mode === 'online' ? 'Max players in the room (2–6)' : 'Players (2–6)';
     if (mode === 'online'){
       const codeEl = document.getElementById('oCode');
       if (codeEl && !codeEl.value && !codeEl.dataset.touched){
@@ -1185,6 +1187,7 @@ function forgetSeat(code){
 function startOnline(){
   const name = (document.getElementById('oName').value || '').trim().slice(0,14);
   const code = (document.getElementById('oCode').value || '').trim().toUpperCase();
+  const maxP = +(document.getElementById('nPlayers') || {}).value || 6;
   ON.name = name;
   closeModal();
   if (!window.RRNet){ toast('Room client did not load.'); setupModal(); return; }
@@ -1202,7 +1205,7 @@ function startOnline(){
   const onError = (msg)=>{ toast(msg); };
   const onClosed = (msg)=>{ toast(msg); ON.connected = false; if (ON.active) onlineRefresh(); };
   if (code) window.RRNet.join(code, name, onState, onError, onClosed, sendSeat);
-  else window.RRNet.create(name, onState, onError, onClosed);
+  else window.RRNet.create(name, onState, onError, onClosed, maxP);
 }
 
 // Join by code alone: the server sends the seats that are not connected right
@@ -1234,17 +1237,29 @@ function pickSeatModal(st){
 }
 
 function waitingModal(st){
-  const seats = st.players.map((p,i)=>`<tr><td style="padding:3px 0">${esc(p.name)}${i===st.seat?' <span class="mini">(you)</span>':''}</td></tr>`).join('');
+  const maxP = st.maxPlayers || 6;
+  const hostSeat = (st.host == null ? 0 : st.host);
+  const iAmHost = st.seat === hostSeat;
+  const joined = st.players.length;
+  const seats = st.players.map((p,i)=>`<tr><td style="padding:3px 0">${esc(p.name)}${i===st.seat?' <span class="mini">(you)</span>':''}${i===hostSeat?' <span class="mini">· host</span>':''}</td></tr>`).join('');
+  const free = [];
+  for (let i=joined;i<maxP;i++) free.push(`<tr><td style="padding:3px 0;opacity:.45">seat ${i+1} — waiting</td></tr>`);
   openModal(`
     <h2>Room ${esc(st.code)}</h2>
     <p>Share this code with your friends — they pick <b>Friends online</b>, type their name and this code.</p>
     <div style="font-size:34px;letter-spacing:8px;text-align:center;color:var(--gold);font-weight:700;margin:6px 0 14px">${esc(st.code)}</div>
-    <table style="width:100%;font-size:13.5px;border-collapse:collapse">${seats}</table>
-    <p class="mini" style="margin-top:10px">${st.players.length} player${st.players.length===1?'':'s'} in the room. The deal starts as soon as someone else joins. Up to 6 players.</p>
-    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">Waiting for players…</button></div>
+    <table style="width:100%;font-size:13.5px;border-collapse:collapse">${seats}${free.join('')}</table>
+    <p class="mini" style="margin-top:10px"><b>${joined} of ${maxP}</b> joined.${iAmHost ? (joined < 2 ? ' Wait for at least one more player, then press Deal.' : ' Press Deal when everyone is in.') : ' The host presses Deal when everyone is in.'}</p>
+    <div class="row" style="margin-top:14px"><button class="btn" id="mStart" ${iAmHost && joined >= 2 ? '' : 'disabled'}>${iAmHost ? 'Deal' : 'Waiting for the host…'}</button><button class="btn ghost" id="mLeave">Leave room</button></div>
   `);
   const b = document.getElementById('mStart');
-  if (b) b.disabled = true;
+  if (b && !b.disabled) b.onclick = ()=>{ onlineSend({ a:'start' }); };
+  const lv = document.getElementById('mLeave');
+  if (lv) lv.onclick = ()=>{
+    if (window.RRNet) window.RRNet.close();
+    ON.active = false; ON.connected = false; ON.code = null;
+    setupModal();
+  };
 }
 
 /* ---------- wiring ---------- */

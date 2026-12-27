@@ -24,7 +24,7 @@
       return [here, proto + '//' + location.hostname + ':8080/ws', hosted];
     },
 
-    connect(code, seat, name, onState, onError, onClosed, wantSeat){
+    connect(code, seat, name, onState, onError, onClosed, wantSeat, maxPlayers){
       Net.close();
       Net.onState = onState; Net.onError = onError; Net.onClosed = onClosed;
       const urls = Net._candidates();
@@ -39,7 +39,7 @@
         ws.onopen = ()=>{
           opened = true;
           Net.connected = true;
-          ws.send(JSON.stringify({ t:'join', code, seat: (wantSeat == null ? seat : wantSeat), name }));
+          ws.send(JSON.stringify({ t:'join', code, seat: (wantSeat == null ? seat : wantSeat), name, maxPlayers: maxPlayers || 6 }));
         };
         ws.onmessage = (ev)=>{
           let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
@@ -72,9 +72,9 @@
       Net.ws = null; Net.connected = false; Net.code = null; Net.seat = null;
     },
 
-    create(name, onState, onError, onClosed){
+    create(name, onState, onError, onClosed, maxPlayers){
       Net.mode = 'online';
-      Net.connect('', null, name, onState, onError, onClosed);
+      Net.connect('', null, name, onState, onError, onClosed, null, maxPlayers);
     },
 
     join(code, name, onState, onError, onClosed, wantSeat){

@@ -111,6 +111,7 @@ function snapshot(room, seat){
     return {
       t: 'state', code: room.code, seat, open,
       waiting: true,
+      maxPlayers: room.maxPlayers || 6, host: room.host || 0,
       players: room.names.map(n=>({ name: n, score: 0, out: false, count: 0, hand: null })),
       phase: 'draw', round: 0, turn: 0, dealer: 0, laidDown: false,
       stock: 0, discardTop: null, discardCount: 0, melds: [], log: [], roundResult: null,
@@ -127,6 +128,7 @@ function snapshot(room, seat){
     code: room.code,
     seat,
     open,
+    maxPlayers: room.maxPlayers || 6, host: room.host || 0,
     phase: G.phase, round: G.round, turn: G.turn,
     dealer: G.dealer, laidDown: G.laidDown,
     players,
@@ -153,6 +155,7 @@ function applyAction(room, seat, a){
   // Deal can be pressed by any seated player while the room is still waiting.
   if (a.a === 'start'){
     if (room.started) return 'The game has already started.';
+    if (seat !== (room.host || 0)) return 'Only the host can deal.';
     if (room.names.length < 2) return 'Wait for at least one more player.';
     startRoom(room);
     return null;
@@ -288,7 +291,8 @@ function handleMessage(ws, m){
     if (!code){
       // create a fresh room; this player takes seat 0
       code = newCode();
-      room = { code, names: [], started: false, G: null, host: 0 };
+      const maxP = Math.min(6, Math.max(2, +m.maxPlayers || 6));
+      room = { code, names: [], started: false, G: null, host: 0, maxPlayers: maxP };
       rooms.set(code, room);
     }
     if (!room){ ws.send(JSON.stringify({ t:'error', msg:'No room with that code.' })); return; }
@@ -309,7 +313,7 @@ function handleMessage(ws, m){
     // a remembered seat (a reload) is trusted only if it is free right now
     if (m.seat != null && m.seat >= 0 && m.seat < seats && !live.has(m.seat)) seat = m.seat;
     if (seat < 0 && m.name) seat = room.names.findIndex(n => n === name);
-    if (seat < 0 && m.name && !room.started && room.names.length < 6){
+    if (seat < 0 && m.name && !room.started && room.names.length < (room.maxPlayers || 6)){
       seat = room.names.length;
       room.names.push(name);
     }
@@ -320,6 +324,7 @@ function handleMessage(ws, m){
       if (!askedTaken){
       ws.send(JSON.stringify({ t:'state', code: room.code, seat: -1, open,
         waiting: true, pickSeat: true,
+        maxPlayers: room.maxPlayers || 6, host: room.host || 0,
         started: room.started,
         players: (room.G ? room.G.players : room.names.map(n=>({name:n}))).map(p=>({ name:p.name, score:p.score||0, out:false, count:0, hand:null })),
         phase:'draw', round:0, turn:0, dealer:0, laidDown:false, stock:0, discardTop:null, discardCount:0, melds:[], log:[], roundResult:null }));
@@ -330,7 +335,7 @@ function handleMessage(ws, m){
       // someone else is in that seat right now, or the room is full
       const why = (m.seat != null && m.seat >= 0 && live.has(m.seat))
         ? 'Someone is already playing that seat. Pick another name.'
-        : (room.started ? 'That room is already playing. Type the same name you used to get back in.' : 'That room is full.');
+        : (room.started ? 'That room is already playing. Type the same name you used to get back in.' : 'That room is full (' + (room.maxPlayers || 6) + ' players).');
       ws.send(JSON.stringify({ t:'error', msg: why }));
       return;
     }
@@ -340,10 +345,6 @@ function handleMessage(ws, m){
       return;
     }
     sockets.set(ws, { code, seat, ws });
-    // the room deals itself as soon as a second player sits down
-    if (!room.started && room.names.length >= 2){
-      try { startRoom(room); } catch(e){ console.log('auto-start failed', e && e.message); }
-    }
     // tell everyone about the seat that just came online (or the one that was
     // freed), then send this player their own snapshot
     broadcast(room);

@@ -505,7 +505,6 @@ function aiAutoRun(){
     aiPlay();
   }
   render();
-  if (G && G.phase==='roundover') showRoundOver();
 }
 function aiTurnPending(){
   return !!(G && G.phase!=='roundover' && G.phase!=='gameover' && cur().ai);
@@ -696,6 +695,7 @@ function finishRound(){
   G.roundResult = res;
   addLog(`${outP.name} went out in round ${G.round+1}!`);
   render();
+  showRoundOver();
 }
 function continueRound(){
   G.round++;
@@ -703,7 +703,6 @@ function continueRound(){
   G.dealer = (G.dealer+1) % G.players.length;
   closeModal();
   startRound();
-  if (G.phase === 'roundover') showRoundOver();
 }
 
 /* ---------- simple computer opponent ---------- */

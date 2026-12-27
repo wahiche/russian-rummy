@@ -380,7 +380,7 @@ const isRed = s => s==='♥'||s==='♦';
 const rankLabel = r => RANKNAME[r] || String(r);
 const isWildRank = r => r===2;               // 2s are wild
 const cardPts = c => c.joker ? 20 : (c.rank===1?15 : (c.rank>=10?10 : (c.rank===2?20 : 5)));
-const handPts = h => h.reduce((a,c)=>a+cardPts(c),0);
+const handPts = h => h.reduce((a,c)=>a+(c ? cardPts(c) : 0),0);
 const stepPts = i => STEPS[i].reduce((a,[n])=>a+n,0);
 const stepText = i => STEPS[i].map(([n,k])=>`${n} ${k==='set'?'set':'run'}`).join(' + ');
 
@@ -662,7 +662,7 @@ function finishRound(){
     let pts = i===G.turn ? 0 : handPts(p.hand);
     if (i===G.turn) pts = -Math.min(stepPts(G.round), 25);
     if (pts<0) anyNegative = true;
-    res.rows.push({name:p.name, pts, cards:i===G.turn?[]:p.hand.slice()});
+    res.rows.push({name:p.name, pts, cards:i===G.turn?[]:p.hand.filter(c=>c)});
   }
   if (!anyNegative) for (const r of res.rows) if (r.pts>0) r.pts += 25;
   for (let i=0;i<G.players.length;i++) G.players[i].score += res.rows[i].pts;

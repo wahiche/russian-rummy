@@ -161,7 +161,14 @@ function applyAction(room, seat, a){
   }
   const G = room.G;
   if (!G) return 'The game has not started yet.';
+  if (a.a === 'continue'){
+    if (G.phase !== 'roundover') return 'The round is not over yet.';
+    E.setG(G);
+    E.continueRound();
+    return null;
+  }
   if (G.turn !== seat) return 'It is not your turn.';
+  E.setG(G);
   if (a.a === 'draw'){
     if (G.phase !== 'draw') return 'You already drew.';
     if (a.from === 'discard') E.takeDiscard(); else E.drawStock();
@@ -183,8 +190,6 @@ function applyAction(room, seat, a){
     E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
     if (!E.selectionCards().length) return 'That card is not in your hand.';
     E.discardSel();
-  } else if (a.a === 'continue'){
-    E.continueRound();
   } else if (a.a === 'restart'){
     startRoom(room);
   } else {

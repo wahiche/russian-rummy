@@ -17,8 +17,7 @@ const PORT = +(process.env.PORT || 8080);
 const ROOT = __dirname;
 
 /* ---- load the same rules engine the page uses, without the browser bits ---- */
-const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-let js = html.split('<script>')[1].split('</script>')[0];
+let js = fs.readFileSync(path.join(ROOT, 'game.js'), 'utf8');
 js = js.split('/* ---------- wiring')[0];
 js = js.replace(/^\s*(const|let) /gm, 'var ');
 const engine = {};
@@ -44,7 +43,8 @@ vm.runInContext(js + `
     STEPS, ROUNDS, HAND_SIZE, stepText, stepPts, handPts, cardPts,
     newGame, startRound, drawStock, takeDiscard, layDown, addToMeld, doAdd,
     discardSel, finishRound, continueRound, nextTurn, cur, aiPlay, aiRun,
-    meldTargets, splitIntoMelds, stepMatches, isLegalMeld, ui, selectionCards,
+    meldTargets, wildSwapTargets, doSwap, splitIntoMelds, stepMatches,
+    isLegalMeld, ui, selectionCards,
     getG: () => G, setG: (v) => { G = v; }
   };
 `, engine);
@@ -200,6 +200,17 @@ function applyAction(room, seat, a){
         : null;
     if (!meld) return 'Choose which meld to add that card to.';
     E.doAdd(meld, selected[0]);
+  } else if (a.a === 'swap'){
+    E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
+    const selected = E.selectionCards();
+    if (selected.length !== 1) return 'That card is not in your hand.';
+    const target = E.wildSwapTargets(selected[0]).find(
+      candidate =>
+        candidate.meld.id === a.meld && candidate.wild.id === a.wild
+    );
+    if (!target) return 'That card cannot replace that wild card.';
+    if (!E.doSwap(target.meld, target.wild, selected[0]))
+      return 'The wild card could not be swapped.';
   } else if (a.a === 'discard'){
     E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
     if (!E.selectionCards().length) return 'That card is not in your hand.';

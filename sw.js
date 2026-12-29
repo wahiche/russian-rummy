@@ -2,7 +2,7 @@
    Cache the page, styles, scripts, and icons:
    on install we cache the shell; on fetch we serve from cache first and
    refresh in the background when the network answers. */
-const CACHE = 'russian-rummy-v5';
+const CACHE = 'russian-rummy-v9';
 const SHELL = [
   './',
   './index.html',

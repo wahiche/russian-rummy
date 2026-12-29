@@ -59,16 +59,20 @@
         </div>
 
         <div>
-          <div class="sideactions sidebar-turn-status">
+          <div class="panel sideactions sidebar-turn-status">
+            <h3>Turn</h3>
             <div class="status" id="status2"></div>
           </div>
 
           <div class="panel">
             <h3>Current step</h3>
-            <div class="stepbig" id="stepBig">—</div>
-            <div class="stepneed" id="stepNeed"></div>
-            <div class="progress"><i id="stepBar"></i></div>
-            <ol class="steps" id="stepList"></ol>
+            <div class="step-summary">
+              <div class="step-details">
+                <div class="stepbig" id="stepBig">—</div>
+                <div class="stepneed" id="stepNeed"></div>
+              </div>
+              <button class="btn ghost steps-button" id="btnSteps">Steps</button>
+            </div>
           </div>
 
           <div class="panel mt-14">

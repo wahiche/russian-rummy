@@ -1056,7 +1056,7 @@
         document.getElementById('status').innerHTML = 'Waiting for players…';
         const st2 = document.getElementById('status2');
         if (st2) st2.innerHTML = 'Waiting for players…';
-        ['btnMeld', 'btnDiscard', 'btnClear'].forEach((id) => {
+        ['btnMeld', 'btnDiscard'].forEach((id) => {
           const b = document.getElementById(id);
           if (b) b.disabled = true;
         });
@@ -1300,7 +1300,6 @@
         meldBtn.disabled = !(canLay || canAdd);
         meldBtn.textContent = canAdd ? 'Add to meld' : 'Lay down';
         document.getElementById('btnDiscard').disabled = !canDiscard;
-        document.getElementById('btnClear').disabled = !sel.length;
         document.getElementById('actionNote').textContent = sel.length
           ? sel.length === 1 && wildSwapTargets(sel[0]).length
             ? 'Card selected · click a highlighted wild to swap.'
@@ -1745,11 +1744,6 @@
           return;
         }
         discardSel();
-      };
-      document.getElementById('btnClear').onclick = () => {
-        ui.sel.clear();
-        ui.addCard = null;
-        render();
       };
       document.getElementById('btnRestart').onclick = () => chooseGameModal();
       document.getElementById('btnLeave').onclick = () => {

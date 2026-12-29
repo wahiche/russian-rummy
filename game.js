@@ -658,21 +658,19 @@
         const outP = cur();
         outP.out = true;
         const res = { goOut: G.turn, rows: [] };
-        let anyNegative = false;
         for (let i = 0; i < G.players.length; i++) {
           const p = G.players[i];
-          let pts = i === G.turn ? 0 : handPts(p.hand);
-          if (i === G.turn) pts = -Math.min(stepPts(G.round), 25);
-          if (pts < 0) anyNegative = true;
+          const cards = p.hand.filter((c) => c);
+          const pts = cards.length ? handPts(cards) : 0;
           res.rows.push({
             name: p.name,
             pts,
-            cards: i === G.turn ? [] : p.hand.filter((c) => c),
+            cards,
           });
         }
-        if (!anyNegative) for (const r of res.rows) if (r.pts > 0) r.pts += 25;
         for (let i = 0; i < G.players.length; i++)
-          G.players[i].score += res.rows[i].pts;
+          if (res.rows[i].cards.length)
+            G.players[i].score += res.rows[i].pts;
         G.roundResult = res;
         addLog(`${outP.name} went out in round ${G.round + 1}!`);
         render();
@@ -1353,7 +1351,7 @@
         const rows = r.rows
           .map(
             (row) =>
-              `<tr><td>${esc(row.name)}${row.pts < 0 ? ' 🏅' : ''}</td><td>${row.pts > 0 ? '+' : ''}${row.pts}</td><td class="muted">${G.players.find((p) => p.name === row.name).score}</td></tr>`,
+              `<tr><td>${esc(row.name)}</td><td>${row.pts > 0 ? '+' : ''}${row.pts}</td><td class="muted">${G.players.find((p) => p.name === row.name).score}</td></tr>`,
           )
           .join('');
         openModal(`
@@ -1363,7 +1361,6 @@
       <tr class="table-header"><th>Player</th><th>Round</th><th>Total</th></tr>
       ${rows}
     </table>
-    <p class="mini mt-12">Go-out bonus: ${Math.min(stepPts(G.round), 25)} points off. Hands that could not lay down: +25 penalty. Lowest total wins.</p>
     <div class="row mt-14"><button class="btn" id="mNext">${G.round + 1 >= ROUNDS ? 'See final scores' : 'Next round'}</button></div>
   `);
         document.getElementById('mNext').onclick = () => {
@@ -1538,7 +1535,7 @@
       <b>A turn:</b> draw one card (stock or the top of the discard pile) → optionally lay down the round's step → optionally add cards to melds already on the table → discard one card.<br>
       <b>Going out:</b> lay down your step and discard your last card. The round ends at once.<br>
       <b>Scoring:</b> wild 20 · Ace 15 · King, Queen, Jack, 10 = 10 · 3–9 = 5.<br>
-      A player who went out scores 0 minus a bonus of up to 25; everyone else adds their hand to their total, and a hand that never laid down takes a +25 penalty. Lowest total after round 20 wins.
+      At the end of each round, only players with cards left add those cards' points to their total. Players with no cards left score 0; scores never decrease. Lowest total after round 20 wins.
     </p>
     <p class="rules-note"><b>The 20 steps</b> are listed in the right-hand panel and in the modal at the start of each round.</p>
     <div class="row"><button class="btn" id="mClose">Close</button></div>

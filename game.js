@@ -858,16 +858,16 @@
         if (c.joker) {
           d.classList.add('wild');
           d.innerHTML =
-            '<div class="r">JOKER</div><div class="mid">★</div><div class="s" style="text-align:right">JOKER</div>';
+            '<div class="card-rank">JOKER</div><div class="card-center-symbol">★</div><div class="card-corner-rank">JOKER</div>';
         } else {
           if (isRed(c.suit)) d.classList.add('red');
           if (isWildRank(c.rank)) d.classList.add('wild');
           const rl = rankLabel(c.rank);
-          d.innerHTML = `<div class="r">${rl}</div><div class="mid">${c.suit}</div><div class="s" style="text-align:right">${rl}</div>`;
+          d.innerHTML = `<div class="card-rank">${rl}</div><div class="card-center-symbol">${c.suit}</div><div class="card-corner-rank">${rl}</div>`;
           if (isWildRank(c.rank))
             d.insertAdjacentHTML(
               'beforeend',
-              '<div style="position:absolute;top:50%;left:50%;transform:translate(-50%,18px);font-size:7px;letter-spacing:1px;opacity:.65">WILD</div>',
+              '<div class="wild-label">WILD</div>',
             );
         }
         if (ui.sel.has(c.id)) d.classList.add('sel');
@@ -1043,7 +1043,7 @@
           'Round <b>—</b> of ' +
           ROUNDS +
           (ON.code
-            ? ` · Room <b style="color:var(--gold)">${esc(ON.code)}</b>`
+            ? ` · Room <b class="gold-text">${esc(ON.code)}</b>`
             : '');
         const board = document.getElementById('board');
         board.innerHTML = '';
@@ -1082,7 +1082,7 @@
         document.getElementById('roundInfo').innerHTML =
           `Round <b>${Math.min(G.round + 1, ROUNDS)}</b> of ${ROUNDS}` +
           (ON.active && ON.code
-            ? ` · Room <b style="color:var(--gold)">${esc(ON.code)}</b>`
+            ? ` · Room <b class="gold-text">${esc(ON.code)}</b>`
             : '');
         const board = document.getElementById('board');
         board.innerHTML = '';
@@ -1094,7 +1094,7 @@
               ? ' turn'
               : '') +
             (p.out ? ' done' : '');
-          d.innerHTML = `<div class="n">${i === G.turn && G.phase !== 'roundover' && G.phase !== 'gameover' ? '<span class="dot"></span>' : ''}${esc(p.name)}</div><div class="s">${p.score} pts · ${p.hand.length} cards</div>`;
+          d.innerHTML = `<div class="player-name">${i === G.turn && G.phase !== 'roundover' && G.phase !== 'gameover' ? '<span class="dot"></span>' : ''}${esc(p.name)}</div><div class="player-stats">${p.score} pts · ${p.hand.length} cards</div>`;
           board.appendChild(d);
         });
 
@@ -1110,8 +1110,7 @@
           );
         else {
           const e = document.createElement('div');
-          e.className = 'card back';
-          e.style.opacity = '.25';
+          e.className = 'card back stock-empty';
           sc.appendChild(e);
         }
         document.getElementById('stockCount').textContent = G.stock.length
@@ -1135,18 +1134,21 @@
           : '';
 
         const lv = document.getElementById('btnLeave');
-        if (lv) lv.style.display = ON.active && ON.code ? '' : 'none';
+        if (lv) lv.classList.toggle('is-hidden', !(ON.active && ON.code));
         const rl = document.getElementById('roomLine');
         if (rl) {
           if (ON.active && ON.code) {
-            rl.style.display = '';
+            rl.classList.remove('is-hidden');
             rl.innerHTML =
-              `Room <b style="color:var(--gold)">${esc(ON.code)}</b> · you are <b>${esc(G.players[ON.seat] ? G.players[ON.seat].name : '')}</b>` +
+              `Room <b class="gold-text">${esc(ON.code)}</b> · you are <b>${esc(G.players[ON.seat] ? G.players[ON.seat].name : '')}</b>` +
               (ON.connected
                 ? ''
-                : `<br><span class="mini" style="color:#ffb86b">Reconnecting…</span>`) +
+                : `<br><span class="mini reconnecting">Reconnecting…</span>`) +
               `<br><span class="mini">Friends join with this code. Close the app and type the same name to come back.</span>`;
-          } else rl.style.display = 'none';
+          } else {
+            rl.classList.add('is-hidden');
+            rl.innerHTML = '';
+          }
         }
 
         // In a room, the draw piles are only live on your own turn.
@@ -1184,7 +1186,7 @@
         const hint = document.getElementById('hint');
         const need = stepText(G.round);
         if (!myTurn)
-          hint.innerHTML = `<b style="color:var(--gold)">${esc(p.name)}</b> is taking a turn. You will see it here as soon as they finish.`;
+          hint.innerHTML = `<b class="gold-text">${esc(p.name)}</b> is taking a turn. You will see it here as soon as they finish.`;
         else if (G.phase === 'draw') hint.innerHTML = `Waiting for a draw.`;
         else if (p.laid)
           hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
@@ -1255,9 +1257,7 @@
             const c = G.players[G.turn].hand.find((h) => h.id === ui.addCard);
             if (c && meldTargets(c).some((target) => target.id === m.id)) {
               const b = document.createElement('button');
-              b.className = 'btn ghost';
-              b.style.cssText =
-                'margin-top:6px;padding:5px 10px;font-size:11px;width:100%';
+              b.className = 'btn ghost meld-add-button';
               b.textContent = 'Add here';
               b.onclick = () => {
                 if (ON.active) {
@@ -1277,8 +1277,9 @@
         document.getElementById('stepBig').textContent = `Step ${G.round + 1}`;
         document.getElementById('stepNeed').textContent = need;
         const needCount = stepPts(G.round);
-        document.getElementById('stepBar').style.width =
-          Math.min(100, Math.round((p && p.laid ? 1 : 0) * 100)) + '%';
+        document
+          .getElementById('stepBar')
+          .classList.toggle('complete', !!(p && p.laid));
         const sl = document.getElementById('stepList');
         sl.innerHTML = '';
         STEPS.forEach((s, i) => {
@@ -1352,18 +1353,18 @@
         const rows = r.rows
           .map(
             (row) =>
-              `<tr><td>${esc(row.name)}${row.pts < 0 ? ' 🏅' : ''}</td><td style="text-align:right">${row.pts > 0 ? '+' : ''}${row.pts}</td><td style="text-align:right;opacity:.7">${G.players.find((p) => p.name === row.name).score}</td></tr>`,
+              `<tr><td>${esc(row.name)}${row.pts < 0 ? ' 🏅' : ''}</td><td>${row.pts > 0 ? '+' : ''}${row.pts}</td><td class="muted">${G.players.find((p) => p.name === row.name).score}</td></tr>`,
           )
           .join('');
         openModal(`
     <h2>Round ${G.round + 1} complete</h2>
     <p>${esc(r.rows[r.goOut].name)} went out. Scores for this round:</p>
-    <table style="width:100%;font-size:13px;border-collapse:collapse">
-      <tr style="opacity:.6;font-size:11px;text-transform:uppercase;letter-spacing:1px"><th style="text-align:left">Player</th><th style="text-align:right">Round</th><th style="text-align:right">Total</th></tr>
+    <table class="score-table compact">
+      <tr class="table-header"><th>Player</th><th>Round</th><th>Total</th></tr>
       ${rows}
     </table>
-    <p class="mini" style="margin-top:12px">Go-out bonus: ${Math.min(stepPts(G.round), 25)} points off. Hands that could not lay down: +25 penalty. Lowest total wins.</p>
-    <div class="row" style="margin-top:14px"><button class="btn" id="mNext">${G.round + 1 >= ROUNDS ? 'See final scores' : 'Next round'}</button></div>
+    <p class="mini mt-12">Go-out bonus: ${Math.min(stepPts(G.round), 25)} points off. Hands that could not lay down: +25 penalty. Lowest total wins.</p>
+    <div class="row mt-14"><button class="btn" id="mNext">${G.round + 1 >= ROUNDS ? 'See final scores' : 'Next round'}</button></div>
   `);
         document.getElementById('mNext').onclick = () => {
           if (ON.active) {
@@ -1380,10 +1381,10 @@
         openModal(`
     <h2>Game over 🏆</h2>
     <p>Lowest total wins.</p>
-    <table style="width:100%;font-size:13.5px;border-collapse:collapse">
-      ${sorted.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td style="text-align:right">${p.score} pts</td></tr>`).join('')}
+    <table class="score-table large">
+      ${sorted.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td>${p.score} pts</td></tr>`).join('')}
     </table>
-    <div class="row" style="margin-top:16px"><button class="btn" id="mNew">New game</button></div>
+    <div class="row mt-16"><button class="btn" id="mNew">New game</button></div>
   `);
         document.getElementById('mNew').onclick = () => {
           closeModal();
@@ -1395,7 +1396,7 @@
         openModal(`
     <h2>Russian Rummy</h2>
     <p>Start a new game or join a friend's room.</p>
-    <div class="row" style="margin-top:14px">
+    <div class="row mt-14">
       <button class="btn" id="mNewGame">New game</button>
       <button class="btn ghost" id="mJoinGame">Join game</button>
     </div>
@@ -1409,8 +1410,8 @@
       function setupModal(flow) {
         const joining = flow === 'join';
         const modeField = joining
-          ? `<div class="field" style="margin-bottom:10px"><label>Game type</label><div>Friends online</div><input id="seatMode" type="hidden" value="online"></div>`
-          : `<div class="field" style="margin-bottom:10px">
+          ? `<div class="field mb-10"><label>Game type</label><div>Friends online</div><input id="seatMode" type="hidden" value="online"></div>`
+          : `<div class="field mb-10">
       <label>Who is playing?</label>
       <select id="seatMode">
         <option value="online" selected>Friends online — room code</option>
@@ -1425,23 +1426,23 @@
     <h2>Russian Rummy</h2>
     <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
     ${modeField}
-    <div class="field" style="margin-bottom:10px" id="nPlayersRow">
+    <div class="field mb-10" id="nPlayersRow">
       <label id="nPlayersLbl">Players (2–6)</label>
       <select id="nPlayers">${[2, 3, 4, 5, 6].map((n) => `<option ${n === 2 ? 'selected' : ''}>${n}</option>`).join('')}</select>
     </div>
     <div id="names"></div>
-    <div id="onlineBox" style="display:none;margin-top:6px">
-      <div class="field" style="margin-bottom:8px">
+    <div class="online-box mt-6 is-hidden" id="onlineBox">
+      <div class="field mb-8">
         <label>Your name (not needed to rejoin a room you are already in)</label>
         <input id="oName" placeholder="Your name" maxlength="14">
       </div>
-      <div class="field" style="margin-bottom:8px" id="onlineCodeRow">
+      <div class="field mb-8 is-hidden" id="onlineCodeRow">
         <label>Room code</label>
-        <input id="oCode" placeholder="Enter the host's code" maxlength="4" autocomplete="off" style="text-transform:uppercase">
+        <input id="oCode" class="uppercase" placeholder="Enter the host's code" maxlength="4" autocomplete="off">
       </div>
       <p class="mini">${onlineInstructions} One turn at a time — close the app and come back whenever you like.</p>
     </div>
-    <div class="row" style="margin-top:14px"><button class="btn" id="mStart">${joining ? 'Join game' : 'Create game'}</button><button class="btn ghost" id="mRules">Rules</button></div>
+    <div class="row mt-14"><button class="btn" id="mStart">${joining ? 'Join game' : 'Create game'}</button><button class="btn ghost" id="mRules">Rules</button></div>
   `);
         const drawNames = () => {
           const mode = document.getElementById('seatMode').value;
@@ -1449,10 +1450,10 @@
           const box = document.getElementById('names');
           box.innerHTML = '';
           const ob = document.getElementById('onlineBox');
-          if (ob) ob.style.display = mode === 'online' ? '' : 'none';
+          if (ob) ob.classList.toggle('is-hidden', mode !== 'online');
           // "Players" is the seat count for local modes and the room's cap for online
           const npRow = document.getElementById('nPlayersRow');
-          if (npRow) npRow.style.display = joining ? 'none' : '';
+          if (npRow) npRow.classList.toggle('is-hidden', joining);
           const lbl = document.getElementById('nPlayersLbl');
           if (lbl)
             lbl.textContent =
@@ -1461,8 +1462,10 @@
                 : 'Players (2–6)';
           const codeRow = document.getElementById('onlineCodeRow');
           if (codeRow)
-            codeRow.style.display =
-              mode === 'online' && joining ? '' : 'none';
+            codeRow.classList.toggle(
+              'is-hidden',
+              !(mode === 'online' && joining),
+            );
           const start = document.getElementById('mStart');
           if (start)
             start.textContent =
@@ -1476,7 +1479,7 @@
             for (let i = 0; i < total; i++) {
               const f = document.createElement('div');
               f.className = 'field';
-              f.style.marginBottom = '8px';
+              f.className = 'field mb-8';
               f.innerHTML = `<label>Player ${i + 1}</label><input id="pn${i}" placeholder="Player ${i + 1}" maxlength="14" value="Player ${i + 1}">`;
               box.appendChild(f);
             }
@@ -1485,12 +1488,12 @@
           // me vs computer: you are player 1, the rest of the seats are the computer
           const f = document.createElement('div');
           f.className = 'field';
-          f.style.marginBottom = '8px';
+          f.className = 'field mb-8';
           f.innerHTML = `<label>Your name</label><input id="pn0" placeholder="You" maxlength="14" value="You">`;
           box.appendChild(f);
           const note = document.createElement('div');
           note.className = 'mini';
-          note.style.marginBottom = '8px';
+          note.classList.add('mb-8');
           note.textContent =
             total === 2
               ? 'You and the computer.'
@@ -1528,7 +1531,7 @@
       function rulesModal() {
         openModal(`
     <h2>How to play</h2>
-    <p style="opacity:1;font-size:13px">
+    <p class="rules-copy">
       <b>Deck:</b> 2 decks plus 4 jokers (2–6 players).<br>
       <b>Deal:</b> 12 cards each; the rest is the stock, one card starts the discard pile.<br>
       <b>Wild cards:</b> Jokers and all 2s. A wild can stand in for any card in a set or run. Play its natural match from your hand and click the highlighted wild to swap; the wild returns to your hand.<br>
@@ -1537,7 +1540,7 @@
       <b>Scoring:</b> wild 20 · Ace 15 · King, Queen, Jack, 10 = 10 · 3–9 = 5.<br>
       A player who went out scores 0 minus a bonus of up to 25; everyone else adds their hand to their total, and a hand that never laid down takes a +25 penalty. Lowest total after round 20 wins.
     </p>
-    <p style="opacity:.9;font-size:12.5px;margin-top:6px"><b>The 20 steps</b> are listed in the right-hand panel and in the modal at the start of each round.</p>
+    <p class="rules-note"><b>The 20 steps</b> are listed in the right-hand panel and in the modal at the start of each round.</p>
     <div class="row"><button class="btn" id="mClose">Close</button></div>
   `);
         document.getElementById('mClose').onclick = () => {
@@ -1640,7 +1643,7 @@
         const rows = st.players
           .map((p, i) => {
             const open = (st.open || []).indexOf(i) >= 0;
-            return `<button class="btn ${open ? '' : 'ghost'}" data-seat="${i}" ${open ? '' : 'disabled'} style="width:100%;margin-bottom:6px;display:flex;justify-content:space-between">
+            return `<button class="btn seat-choice ${open ? '' : 'ghost'}" data-seat="${i}" ${open ? '' : 'disabled'}>
       <span>${esc(p.name)}</span><span class="mini">${open ? 'pick' : 'playing now'}</span></button>`;
           })
           .join('');
@@ -1648,7 +1651,7 @@
     <h2>Room ${esc(st.code)}</h2>
     <p>Which player are you? Tap your name and you get your seat and your cards back.</p>
     <div>${rows}</div>
-    <div class="row" style="margin-top:12px"><button class="btn ghost" id="mCancel">Cancel</button></div>
+    <div class="row mt-12"><button class="btn ghost" id="mCancel">Cancel</button></div>
   `);
         const m = document.getElementById('modal');
         if (m && m.querySelectorAll) {
@@ -1677,21 +1680,21 @@
         const seats = st.players
           .map(
             (p, i) =>
-              `<tr><td style="padding:3px 0">${esc(p.name)}${i === st.seat ? ' <span class="mini">(you)</span>' : ''}${i === hostSeat ? ' <span class="mini">· host</span>' : ''}</td></tr>`,
+              `<tr class="seat-row"><td>${esc(p.name)}${i === st.seat ? ' <span class="mini">(you)</span>' : ''}${i === hostSeat ? ' <span class="mini">· host</span>' : ''}</td></tr>`,
           )
           .join('');
         const free = [];
         for (let i = joined; i < maxP; i++)
           free.push(
-            `<tr><td style="padding:3px 0;opacity:.45">seat ${i + 1} — waiting</td></tr>`,
+            `<tr class="seat-row waiting"><td>seat ${i + 1} — waiting</td></tr>`,
           );
         openModal(`
     <h2>Room ${esc(st.code)}</h2>
     <p>Share this code with your friends — they pick <b>Friends online</b>, type their name and this code.</p>
-    <div style="font-size:34px;letter-spacing:8px;text-align:center;color:var(--gold);font-weight:700;margin:6px 0 14px">${esc(st.code)}</div>
-    <table style="width:100%;font-size:13.5px;border-collapse:collapse">${seats}${free.join('')}</table>
-    <p class="mini" style="margin-top:10px"><b>${joined} of ${maxP}</b> joined. The game starts automatically when all players have joined.</p>
-    <div class="row" style="margin-top:14px"><button class="btn ghost" id="mLeave">Leave room</button></div>
+    <div class="room-code-display">${esc(st.code)}</div>
+    <table class="seat-table">${seats}${free.join('')}</table>
+    <p class="mini mt-10"><b>${joined} of ${maxP}</b> joined. The game starts automatically when all players have joined.</p>
+    <div class="row mt-14"><button class="btn ghost" id="mLeave">Leave room</button></div>
   `);
         const lv = document.getElementById('mLeave');
         if (lv)
@@ -1775,7 +1778,7 @@
           '(orientation:portrait) and (max-width:600px) and (pointer:coarse)',
         ).matches;
         el.classList.toggle('show', upright);
-        document.body.style.overflow = upright ? 'hidden' : '';
+        document.body.classList.toggle('orientation-lock', upright);
       }
       window.addEventListener('resize', checkOrientation);
       window.addEventListener('orientationchange', () =>

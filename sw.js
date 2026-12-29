@@ -1,11 +1,12 @@
 /* Russian Rummy — offline service worker.
-   Cache the page, game scripts, and icons:
+   Cache the page, styles, scripts, and icons:
    on install we cache the shell; on fetch we serve from cache first and
    refresh in the background when the network answers. */
-const CACHE = 'russian-rummy-v4';
+const CACHE = 'russian-rummy-v5';
 const SHELL = [
   './',
   './index.html',
+  './style.css',
   './game.js',
   './net.js',
   './manifest.webmanifest',

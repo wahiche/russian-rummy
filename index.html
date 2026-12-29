@@ -329,6 +329,14 @@
         flex-wrap: wrap;
         min-height: 92px;
         align-items: flex-start;
+        touch-action: pan-y;
+      }
+      .hand .card[draggable='true'] {
+        cursor: grab;
+      }
+      .hand .card.dragging {
+        opacity: 0.45;
+        cursor: grabbing;
       }
       .hint {
         font-size: 12px;
@@ -347,6 +355,11 @@
         gap: 12px;
         flex-wrap: wrap;
         margin-top: 16px;
+        max-height: min(42vh, 360px);
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        align-content: flex-start;
       }
       .meld {
         background: rgba(255, 255, 255, 0.055);
@@ -743,13 +756,6 @@
         .piles .pile:nth-child(2) .card .mid {
           font-size: 18px;
         }
-        #tableMsg {
-          flex: 1;
-          min-width: 0;
-          font-size: 11.5px;
-          line-height: 1.45;
-          padding: 0 0 0 4px;
-        }
         .handbar {
           grid-column: 1;
           grid-row: 3;
@@ -822,6 +828,7 @@
           overflow-y: auto;
           overflow-x: hidden;
           min-height: 0;
+          max-height: none;
         }
         .meld {
           padding: 5px;
@@ -1024,17 +1031,6 @@
               <div class="discard-top" id="discardCard"></div>
               <div class="lbl">Discard <span id="discardCount"></span></div>
             </div>
-            <div
-              style="
-                flex: 1;
-                min-width: 140px;
-                font-size: 12px;
-                opacity: 0.75;
-                line-height: 1.55;
-                padding-left: 6px;
-              "
-              id="tableMsg"
-            ></div>
           </div>
 
           <div class="handbar">
@@ -1079,10 +1075,6 @@
 
           <div class="sideactions" style="display: none; margin-top: 10px">
             <div class="status" id="status2"></div>
-            <div class="row" style="margin-top: 6px">
-              <button class="btn ghost" id="btnSortRank2">Sort by rank</button>
-              <button class="btn ghost" id="btnSortSuit2">Sort by suit</button>
-            </div>
           </div>
 
           <div class="panel" style="margin-top: 14px">
@@ -1106,8 +1098,6 @@
     <div class="actionbar">
       <div class="inner">
         <div class="status" id="status"></div>
-        <button class="btn ghost" id="btnSortRank">Sort by rank</button>
-        <button class="btn ghost" id="btnSortSuit">Sort by suit</button>
       </div>
     </div>
 
@@ -1294,7 +1284,7 @@
             return { ok: false, why: 'A set cannot be longer than 8 cards.' };
           if (cards.length < 3)
             return { ok: false, why: 'A set needs at least 3 cards.' };
-          return { ok: true, rank, wilds };
+          return { ok: true, rank, wilds, orderedCards: cards.slice() };
         } else {
           const suit = naturals[0].suit;
           if (naturals.some((c) => c.suit !== suit))
@@ -1304,37 +1294,52 @@
             };
           if (cards.length < 3)
             return { ok: false, why: 'A run needs at least 3 cards.' };
-          let ranks = naturals.map((c) => c.rank).sort((a, b) => a - b);
-          // an Ace may sit low (A-2-3) or high (Q-K-A): use whichever reading fits
-          if (
-            ranks[0] === 1 &&
-            runFits(
-              ranks.map((r) => (r === 1 ? 14 : r)),
-              wilds,
-            )
-          )
-            ranks = ranks.map((r) => (r === 1 ? 14 : r));
-          if (!runFits(ranks, wilds))
+          const wildCards = cards.filter(
+            (c) => c.joker || isWildRank(c.rank),
+          );
+          let orderedCards = null;
+          let bestOrderScore = Infinity;
+          const originalOrder = new Map(cards.map((c, i) => [c.id, i]));
+          for (
+            let start = 1;
+            start + cards.length - 1 <= 14;
+            start++
+          ) {
+            const slots = new Array(cards.length).fill(null);
+            const end = start + cards.length - 1;
+            let valid = true;
+            for (const c of naturals) {
+              const rank = (c.rank === 1 ? [1, 14] : [c.rank]).find(
+                (r) => r >= start && r <= end,
+              );
+              if (rank == null || slots[rank - start]) {
+                valid = false;
+                break;
+              }
+              slots[rank - start] = c;
+            }
+            if (!valid) continue;
+            let wild = 0;
+            for (let i = 0; i < slots.length; i++)
+              if (!slots[i]) slots[i] = wildCards[wild++];
+            if (wild !== wildCards.length) continue;
+            let orderScore = 0;
+            for (let i = 0; i < slots.length; i++)
+              for (let j = i + 1; j < slots.length; j++)
+                if (originalOrder.get(slots[i].id) > originalOrder.get(slots[j].id))
+                  orderScore++;
+            if (orderScore < bestOrderScore) {
+              bestOrderScore = orderScore;
+              orderedCards = slots;
+            }
+          }
+          if (!orderedCards)
             return {
               ok: false,
               why: 'Not a valid run — it must be consecutive within one suit (gaps can only be filled by wild cards).',
             };
-          return { ok: true, suit, wilds };
+          return { ok: true, suit, wilds, orderedCards };
         }
-      }
-      function runFits(ranks, wilds) {
-        // ranks sorted ascending, Ace already placed; can wilds bridge the gaps
-        // and extend the ends inside A(1)..K(13)?
-        if (ranks[0] < 1 || ranks[ranks.length - 1] > 14) return false;
-        if (new Set(ranks).size !== ranks.length) return false;
-        if (ranks[ranks.length - 1] - ranks[0] + 1 > 14) return false;
-        const gaps = ranks[ranks.length - 1] - ranks[0] + 1 - ranks.length;
-        const leftover = wilds - gaps;
-        if (leftover < 0) return false;
-        const roomBelow = ranks[0] - 1;
-        const roomAbove = 14 - ranks[ranks.length - 1];
-        if (leftover > roomBelow + roomAbove) return false;
-        return true;
       }
       function isLegalMeld(meld) {
         return describeMeld(meld).ok;
@@ -1342,12 +1347,20 @@
 
       /* ---------- state ---------- */
       let G = null;
-      const ui = { sel: new Set(), sort: 'rank' };
+      const ui = {
+        sel: new Set(),
+        handOrders: Object.create(null),
+        selectionOrder: null,
+        dragCardId: null,
+        suppressHandClick: false,
+        touchDrag: null,
+      };
 
       function newGame(names, aiSeats) {
         // aiSeats: which seats the computer plays (optional; older callers can pass
         // names starting with "AI" and those seats are still the computer's)
         const bots = Array.isArray(aiSeats) ? aiSeats : null;
+        ui.handOrders = Object.create(null);
         G = {
           players: names.map((n, i) => ({
             name: n,
@@ -1374,6 +1387,7 @@
       }
 
       function startRound() {
+        ui.handOrders = Object.create(null);
         const deck = shuffle(makeDeck());
         G.stock = deck;
         G.discard = [];
@@ -1499,7 +1513,22 @@
         // in a room the hand on screen is my own; cur() may be another player
         const who = me();
         if (!who || !who.hand) return [];
-        return who.hand.filter((c) => c && ui.sel.has(c.id));
+        const byId = new Map(who.hand.filter((c) => c).map((c) => [c.id, c]));
+        const selected = [...ui.sel]
+          .map((id) => byId.get(id))
+          .filter((c) => c);
+        const order = ui.selectionOrder || ui.handOrders[handOrderKey()];
+        if (!order) return selected;
+        const positions = new Map(order.map((id, i) => [id, i]));
+        return selected.sort((a, b) => {
+          const aPosition = positions.has(a.id)
+            ? positions.get(a.id)
+            : Number.MAX_SAFE_INTEGER;
+          const bPosition = positions.has(b.id)
+            ? positions.get(b.id)
+            : Number.MAX_SAFE_INTEGER;
+          return aPosition - bPosition;
+        });
       }
       function layDown() {
         if (G.phase !== 'act' || hasLaid()) return;
@@ -1898,11 +1927,88 @@
           d.classList.add('pickable');
           d.onclick = opts.onclick;
         }
+        if (opts.draggable) {
+          d.rrCardId = c.id;
+          d.draggable =
+            typeof window === 'undefined' ||
+            !window.matchMedia ||
+            !window.matchMedia('(pointer: coarse)').matches;
+          d.addEventListener('dragstart', (e) => {
+            ui.dragCardId = c.id;
+            d.classList.add('dragging');
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', c.id);
+            }
+          });
+          d.addEventListener('dragover', (e) => {
+            if (ui.dragCardId) e.preventDefault();
+          });
+          d.addEventListener('drop', (e) => {
+            e.preventDefault();
+            const from = ui.dragCardId;
+            if (from && from !== c.id) {
+              const rect = d.getBoundingClientRect();
+              moveHandCard(from, c.id, e.clientX > rect.left + rect.width / 2);
+            }
+          });
+          d.addEventListener('dragend', () => {
+            ui.dragCardId = null;
+            d.classList.remove('dragging');
+            ui.suppressHandClick = true;
+            setTimeout(() => {
+              ui.suppressHandClick = false;
+            }, 0);
+          });
+        }
         return d;
       }
       function cardName(c) {
         if (c.joker) return 'a Joker';
         return `${rankLabel(c.rank)}${c.suit}${isWildRank(c.rank) ? ' (wild)' : ''}`;
+      }
+      function handOrderKey() {
+        return `${ON.active ? ON.code : 'local'}:${G.round}:${mySeat()}`;
+      }
+      function orderedHand(cards) {
+        const key = handOrderKey();
+        const byId = new Map(cards.map((c) => [c.id, c]));
+        let order = ui.handOrders[key];
+        if (!order) {
+          const sorted = cards.slice().sort(
+            (a, b) =>
+              (a.joker ? 15 : a.rank) - (b.joker ? 15 : b.rank) ||
+              SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit),
+          );
+          ui.handOrders[key] = sorted.map((c) => c.id);
+          return sorted;
+        }
+        const seen = new Set();
+        const hand = order
+          .map((id) => byId.get(id))
+          .filter((c) => {
+            if (!c || seen.has(c.id)) return false;
+            seen.add(c.id);
+            return true;
+          });
+        for (const c of cards) {
+          if (!seen.has(c.id)) {
+            hand.push(c);
+            seen.add(c.id);
+          }
+        }
+        ui.handOrders[key] = hand.map((c) => c.id);
+        return hand;
+      }
+      function moveHandCard(from, to, after) {
+        const order = ui.handOrders[handOrderKey()];
+        if (!order) return;
+        const fromIndex = order.indexOf(from);
+        if (fromIndex < 0 || !order.includes(to)) return;
+        order.splice(fromIndex, 1);
+        const targetIndex = order.indexOf(to);
+        order.splice(targetIndex + (after ? 1 : 0), 0, from);
+        render();
       }
 
       /* ---------- online room (server-driven) ---------- */
@@ -1996,8 +2102,6 @@
         document.getElementById('melds').innerHTML =
           '<div class="mini">Waiting for the deal…</div>';
         document.getElementById('log').innerHTML = '';
-        document.getElementById('tableMsg').innerHTML =
-          'Waiting for players — share the room code.';
         document.getElementById('hint').innerHTML = '';
         document.getElementById('handInfo').textContent = '';
         document.getElementById('stepBig').textContent = '—';
@@ -2097,50 +2201,23 @@
         }
 
         // In a room, the draw piles are only live on your own turn.
-        const canDraw =
-          G.phase === 'draw' && (!ON.active || G.turn === ON.seat);
-        document.getElementById('tableMsg').innerHTML = canDraw
-          ? `<b style="color:var(--gold)">${esc(cur().name)}</b>, draw a card: tap the stock or the discard pile.`
-          : G.phase === 'act'
-            ? `<b style="color:var(--gold)">${esc(cur().name)}</b>, you may lay down, add to melds, then discard one card.`
-            : G.phase === 'roundover'
-              ? 'Round over.'
-              : 'Game over.';
-
         // hand — in a room I always see my own seat's cards, whoever's turn it is
         const p = me();
         const myTurn = !ON.active || (G.turn === ON.seat && ON.connected);
-        const hand = (p.hand || []).filter((c) => c);
-        if (ui.sort === 'rank')
-          hand.sort(
-            (a, b) =>
-              (a.joker ? 99 : isWildRank(a.rank) ? 98 : a.rank) -
-                (b.joker ? 99 : isWildRank(b.rank) ? 98 : b.rank) ||
-              SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit),
-          );
-        else
-          hand.sort(
-            (a, b) =>
-              SUITS.indexOf(a.suit) - SUITS.indexOf(b.suit) ||
-              (a.joker ? 99 : isWildRank(a.rank) ? 98 : a.rank) -
-                (b.joker ? 99 : isWildRank(b.rank) ? 98 : b.rank),
-          );
+        const hand = orderedHand((p.hand || []).filter((c) => c));
         const handEl = document.getElementById('hand');
+        const handScrollLeft = handEl.scrollLeft;
         handEl.innerHTML = '';
         const canSel = G.phase === 'act' && myTurn;
         for (const c of hand) {
           handEl.appendChild(
             cardEl(c, {
               pickable: canSel,
+              draggable: true,
               onclick: () => {
-                if (ui.addCard) {
-                  const t = G.melds.find((m) =>
-                    isLegalMeld({ type: m.type, cards: [...m.cards, c] }),
-                  );
-                  if (t) {
-                    doAdd(t, c);
-                    return;
-                  }
+                if (ui.suppressHandClick) {
+                  ui.suppressHandClick = false;
+                  return;
                 }
                 ui.addCard = null;
                 if (ui.sel.has(c.id)) ui.sel.delete(c.id);
@@ -2150,6 +2227,7 @@
             }),
           );
         }
+        handEl.scrollLeft = handScrollLeft;
         document.getElementById('handInfo').textContent =
           `${hand.length} cards · ${handPts(hand)} pts in hand`;
 
@@ -2176,24 +2254,32 @@
           d.className = 'meld';
           const row = document.createElement('div');
           row.className = 'mrow';
-          for (const c of m.cards) row.appendChild(cardEl(c, { sm: true }));
+          const info = describeMeld(m);
+          for (const c of info.orderedCards || m.cards)
+            row.appendChild(cardEl(c, { sm: true }));
           d.appendChild(row);
           const cap = document.createElement('div');
           cap.className = 'mcap';
-          const info = describeMeld(m);
           cap.textContent = `${m.type === 'set' ? `Set of ${rankLabel(info.rank || '')}s` : `Run of ${info.suit || ''}`} · ${m.cards.length} cards`;
           d.appendChild(cap);
           if (ui.addCard && myTurn) {
-            const b = document.createElement('button');
-            b.className = 'btn ghost';
-            b.style.cssText =
-              'margin-top:6px;padding:5px 10px;font-size:11px;width:100%';
-            b.textContent = 'Add here';
-            b.onclick = () => {
-              const c = G.players[G.turn].hand.find((h) => h.id === ui.addCard);
-              if (c) doAdd(m, c);
-            };
-            d.appendChild(b);
+            const c = G.players[G.turn].hand.find((h) => h.id === ui.addCard);
+            if (c && meldTargets(c).some((target) => target.id === m.id)) {
+              const b = document.createElement('button');
+              b.className = 'btn ghost';
+              b.style.cssText =
+                'margin-top:6px;padding:5px 10px;font-size:11px;width:100%';
+              b.textContent = 'Add here';
+              b.onclick = () => {
+                if (ON.active) {
+                  if (onlineSend({ a: 'add', card: c.id, meld: m.id })) {
+                    ui.addCard = null;
+                    render();
+                  }
+                } else doAdd(m, c);
+              };
+              d.appendChild(b);
+            }
           }
           meldsEl.appendChild(d);
         }
@@ -2229,7 +2315,7 @@
         document.getElementById('btnClear').disabled = !sel.length;
         document.getElementById('actionNote').textContent = sel.length
           ? `${sel.length} selected · ${handPts(sel)} pts`
-          : 'Tap cards in your hand to select them.';
+          : 'Tap to select · drag to arrange (hold on touch).';
 
         const statusHtml =
           G.phase === 'roundover'
@@ -2506,6 +2592,9 @@
           return;
         }
         ON.name = name;
+        ui.handOrders = Object.create(null);
+        ui.addCard = null;
+        ui.sel.clear();
         closeModal();
         if (!window.RRNet) {
           toast('Room client did not load.');
@@ -2636,9 +2725,22 @@
       document.getElementById('btnMeld').onclick = () => {
         const s = selectionCards();
         if (ON.active) {
-          if (s.length === 1 && meldTargets(s[0]).length)
-            onlineSend({ a: 'add', card: s[0].id });
-          else onlineSend({ a: 'lay', cards: s.map((c) => c.id) });
+          if (s.length === 1) {
+            const targets = meldTargets(s[0]);
+            if (targets.length === 1)
+              onlineSend({
+                a: 'add',
+                card: s[0].id,
+                meld: targets[0].id,
+              });
+            else if (targets.length > 1) {
+              ui.addCard = s[0].id;
+              ui.sel.clear();
+              render();
+              toast('Choose which meld to add the card to.');
+              return;
+            } else onlineSend({ a: 'lay', cards: [s[0].id] });
+          } else onlineSend({ a: 'lay', cards: s.map((c) => c.id) });
           ui.sel.clear();
           return;
         }
@@ -2669,22 +2771,6 @@
         chooseGameModal();
       };
       document.getElementById('btnHelp').onclick = rulesModal;
-      document.getElementById('btnSortRank').onclick = () => {
-        ui.sort = 'rank';
-        render();
-      };
-      document.getElementById('btnSortSuit').onclick = () => {
-        ui.sort = 'suit';
-        render();
-      };
-      document.getElementById('btnSortRank2').onclick = () => {
-        ui.sort = 'rank';
-        render();
-      };
-      document.getElementById('btnSortSuit2').onclick = () => {
-        ui.sort = 'suit';
-        render();
-      };
       document.getElementById('overlay').onclick = (e) => {
         if (e.target.id === 'overlay' && G) closeModal();
       };
@@ -2708,6 +2794,117 @@
       checkOrientation();
 
       // On a phone the hand scrolls sideways; keep the card just tapped in view.
+      const handArea = document.getElementById('hand');
+      handArea.addEventListener(
+        'touchstart',
+        (e) => {
+          ui.suppressHandClick = false;
+          const card = e.target.closest
+            ? e.target.closest('.hand .card')
+            : null;
+          if (!card || !handArea.contains(card) || !card.rrCardId) return;
+          const touch = e.touches[0];
+          const state = {
+            id: card.rrCardId,
+            card,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            scrollLeft: handArea.scrollLeft,
+            targetId: null,
+            dragging: false,
+            scrolling: false,
+            timer: 0,
+          };
+          state.timer = setTimeout(() => {
+            if (ui.touchDrag !== state) return;
+            state.dragging = true;
+            ui.dragCardId = state.id;
+            state.card.classList.add('dragging');
+          }, 350);
+          ui.touchDrag = state;
+        },
+        { passive: true },
+      );
+      handArea.addEventListener(
+        'touchmove',
+        (e) => {
+          const state = ui.touchDrag;
+          if (!state) return;
+          const touch = e.touches[0];
+          const dx = touch.clientX - state.startX;
+          const dy = touch.clientY - state.startY;
+          if (state.dragging) {
+            e.preventDefault();
+            const target = document.elementFromPoint(
+              touch.clientX,
+              touch.clientY,
+            );
+            const card = target && target.closest
+              ? target.closest('.hand .card')
+              : null;
+            state.targetId =
+              card && handArea.contains(card) ? card.rrCardId : null;
+          } else if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+            clearTimeout(state.timer);
+            if (Math.abs(dx) > Math.abs(dy)) {
+              state.scrolling = true;
+              handArea.scrollLeft = state.scrollLeft - dx;
+              e.preventDefault();
+            }
+          }
+        },
+        { passive: false },
+      );
+      handArea.addEventListener(
+        'touchend',
+        (e) => {
+          const state = ui.touchDrag;
+          if (!state) return;
+          clearTimeout(state.timer);
+          ui.touchDrag = null;
+          if (state.dragging) {
+            e.preventDefault();
+            const touch = e.changedTouches[0];
+            const target = document.elementFromPoint(
+              touch.clientX,
+              touch.clientY,
+            );
+            const card = target && target.closest
+              ? target.closest('.hand .card')
+              : null;
+            const targetId =
+              card && handArea.contains(card) ? card.rrCardId : null;
+            state.card.classList.remove('dragging');
+            ui.dragCardId = null;
+            ui.suppressHandClick = true;
+            setTimeout(() => {
+              ui.suppressHandClick = false;
+            }, 400);
+            if (targetId && targetId !== state.id) {
+              const rect = card.getBoundingClientRect();
+              moveHandCard(
+                state.id,
+                targetId,
+                touch.clientX > rect.left + rect.width / 2,
+              );
+            }
+          } else if (state.scrolling) {
+            ui.suppressHandClick = true;
+            setTimeout(() => {
+              ui.suppressHandClick = false;
+            }, 400);
+          }
+        },
+        { passive: false },
+      );
+      handArea.addEventListener('touchcancel', () => {
+        const state = ui.touchDrag;
+        if (!state) return;
+        clearTimeout(state.timer);
+        state.card.classList.remove('dragging');
+        ui.touchDrag = null;
+        ui.dragCardId = null;
+      });
       document.getElementById('hand').addEventListener(
         'click',
         (e) => {

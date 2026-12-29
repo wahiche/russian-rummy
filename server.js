@@ -173,19 +173,33 @@ function applyAction(room, seat, a){
     if (G.phase !== 'draw') return 'You already drew.';
     if (a.from === 'discard') E.takeDiscard(); else E.drawStock();
   } else if (a.a === 'lay'){
-    E.ui.sel.clear(); (a.cards || []).forEach(id => E.ui.sel.add(id));
-    if (!E.selectionCards().length) return 'Those cards are not in your hand.';
-    const before = G.melds.length;
-    E.layDown();
-    if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) return 'That is not step ' + (G.round+1) + ': you need ' + E.stepText(G.round) + '.';
+    E.ui.selectionOrder = (a.cards || []).slice();
+    try {
+      E.ui.sel.clear(); (a.cards || []).forEach(id => E.ui.sel.add(id));
+      if (!E.selectionCards().length) return 'Those cards are not in your hand.';
+      const before = G.melds.length;
+      E.layDown();
+      if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) return 'That is not step ' + (G.round+1) + ': you need ' + E.stepText(G.round) + '.';
+    } finally {
+      E.ui.selectionOrder = null;
+    }
     // going out ends the round; the round result is now waiting for "next round"
     if (G.phase === 'roundover' && G.roundResult){
       // fall through: the snapshot carries roundResult
     }
   } else if (a.a === 'add'){
     E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
-    if (!E.selectionCards().length) return 'That card is not in your hand.';
-    E.addToMeld();
+    const selected = E.selectionCards();
+    if (selected.length !== 1) return 'That card is not in your hand.';
+    const targets = E.meldTargets(selected[0]);
+    if (!targets.length) return 'That card does not fit any meld on the table.';
+    const meld = a.meld
+      ? targets.find((candidate) => candidate.id === a.meld)
+      : targets.length === 1
+        ? targets[0]
+        : null;
+    if (!meld) return 'Choose which meld to add that card to.';
+    E.doAdd(meld, selected[0]);
   } else if (a.a === 'discard'){
     E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
     if (!E.selectionCards().length) return 'That card is not in your hand.';

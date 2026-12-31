@@ -75,6 +75,48 @@ function loadRooms(){
     const raw = JSON.parse(fs.readFileSync(SAVE, 'utf8'));
     for (const code of Object.keys(raw)){
       const r = raw[code];
+      if (r.G && Array.isArray(r.G.players)) {
+        for (const p of r.G.players) {
+          if (!Number.isInteger(p.step)) {
+            const round = Math.max(0, Math.min(r.G.round || 0, E.ROUNDS));
+            p.step =
+              round +
+              (r.G.phase === 'roundover' && p.laid && round < E.ROUNDS
+                ? 1
+                : 0);
+          }
+        }
+        if (
+          r.G.phase === 'gameover' &&
+          r.G.roundResult &&
+          !Array.isArray(r.G.roundResult.finishers)
+        ) {
+          const finishers = r.G.players.map((_, i) => i);
+          const lowestScore = Math.min(...r.G.players.map((p) => p.score));
+          r.G.roundResult.finishers = finishers;
+          r.G.roundResult.winners = finishers.filter(
+            (i) => r.G.players[i].score === lowestScore,
+          );
+        } else if (
+          r.G.phase === 'roundover' &&
+          r.G.roundResult &&
+          !Array.isArray(r.G.roundResult.finishers)
+        ) {
+          const finishers = r.G.players
+            .map((p, i) => (p.step === E.ROUNDS ? i : -1))
+            .filter((i) => i >= 0);
+          if (finishers.length) {
+            const lowestScore = Math.min(
+              ...finishers.map((i) => r.G.players[i].score),
+            );
+            r.G.roundResult.finishers = finishers;
+            r.G.roundResult.winners = finishers.filter(
+              (i) => r.G.players[i].score === lowestScore,
+            );
+            r.G.phase = 'gameover';
+          }
+        }
+      }
       rooms.set(code, { code, names: r.names, started: true, G: r.G, host: 0 });
     }
   } catch(e){}
@@ -112,7 +154,7 @@ function snapshot(room, seat){
       t: 'state', code: room.code, seat, open,
       waiting: true,
       maxPlayers: room.maxPlayers || 6, host: room.host || 0,
-      players: room.names.map(n=>({ name: n, score: 0, out: false, count: 0, hand: null })),
+      players: room.names.map(n=>({ name: n, score: 0, step: 0, out: false, laid: false, count: 0, hand: null })),
       phase: 'draw', round: 0, turn: 0, dealer: 0, laidDown: false,
       stock: 0, discardTop: null, discardCount: 0, melds: [], log: [], roundResult: null,
       started: false,
@@ -120,6 +162,7 @@ function snapshot(room, seat){
   }
   const players = G.players.map((p, i)=>({
     name: p.name, score: p.score, out: p.out,
+    step: p.step, laid: p.laid,
     count: p.hand.length,
     hand: i === seat ? p.hand : null,
   }));
@@ -179,7 +222,10 @@ function applyAction(room, seat, a){
       if (!E.selectionCards().length) return 'Those cards are not in your hand.';
       const before = G.melds.length;
       E.layDown();
-      if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) return 'That is not step ' + (G.round+1) + ': you need ' + E.stepText(G.round) + '.';
+      if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) {
+        const step = G.players[seat] ? G.players[seat].step : 0;
+        return 'That is not step ' + (step + 1) + ': you need ' + E.stepText(step) + '.';
+      }
     } finally {
       E.ui.selectionOrder = null;
     }

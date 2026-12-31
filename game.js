@@ -7,7 +7,8 @@ Source: the user's rule sheet (russian rummy, 20-step ladder).
 round's step, optionally add cards to melds on the table, discard 1
 - a round ends when a player goes out (lays down their step and
 discards their last card); everyone else scores their hand
-- points: wild 20, Ace 15, K/10/J/Q 10, 3–9 5  → lowest total wins
+- points: wild 20, Ace 15, K/10/J/Q 10, 3–9 5
+- first to finish step 20 wins; if several finish in the same hand, lowest score wins
 ===================================================================== */
 
 const STEPS = [
@@ -271,11 +272,12 @@ function newGame(names, aiSeats) {
       name: n,
       hand: [],
       score: 0,
+      step: 0,
       out: false,
       laid: false,
       ai: bots ? bots.indexOf(i) >= 0 : n.startsWith('AI'),
     })),
-    round: 0, // 0-based index into STEPS
+    round: 0, // number of hands played so far
     dealer: names.length - 1,
     turn: 0,
     phase: 'draw', // 'draw' | 'act' | 'roundover' | 'gameover'
@@ -283,7 +285,7 @@ function newGame(names, aiSeats) {
     discard: [],
     melds: [], // {id, type, cards, owner}
     log: [],
-    laidDown: false, // has current player completed their step this round
+    laidDown: false,
     lastDraw: null,
     roundResult: null,
   };
@@ -308,14 +310,15 @@ function startRound() {
     p.hand = [];
     p.out = false;
     p.done = false;
-    p.laid = false;
+    p.laid = p.step >= ROUNDS;
   }
   G.turn = (G.dealer + 1) % G.players.length;
   for (let i = 0; i < HAND_SIZE; i++)
     for (const p of G.players) p.hand.push(G.stock.pop());
   G.discard.push(G.stock.pop());
+  const starter = G.players[G.turn];
   addLog(
-    `Round ${G.round + 1} begins — step ${G.round + 1}: ${stepText(G.round)}. ${G.players[G.turn].name} starts.`,
+    `Round ${G.round + 1} begins. ${starter.name} starts on step ${starter.step + 1}: ${stepText(starter.step)}.`,
   );
   render();
   aiAutoRun();
@@ -437,6 +440,7 @@ function selectionCards() {
 }
 function layDown() {
   if (G.phase !== 'act' || hasLaid()) return;
+  const stepIndex = cur().step;
   const chosen = selectionCards();
   if (!chosen.length) {
     toast('Select the cards for your melds first.');
@@ -447,9 +451,9 @@ function layDown() {
     toast(plan.why);
     return;
   }
-  if (!stepMatches(plan.melds)) {
+  if (!stepMatches(plan.melds, stepIndex)) {
     toast(
-      `That is not step ${G.round + 1}. You need: ${stepText(G.round)}.`,
+      `That is not step ${stepIndex + 1}. You need: ${stepText(stepIndex)}.`,
     );
     return;
   }
@@ -467,7 +471,7 @@ function layDown() {
   cur().laid = true;
   G.laidDown = true;
   addLog(
-    `${cur().name} laid down step ${G.round + 1}: ${stepText(G.round)}.`,
+    `${cur().name} laid down step ${stepIndex + 1}: ${stepText(stepIndex)}.`,
   );
   if (!cur().hand.length) {
     finishRound();
@@ -522,8 +526,9 @@ function splitIntoMelds(cards) {
   return { ok: true, melds: results[0] };
 }
 
-function stepMatches(melds) {
-  const want = STEPS[G.round];
+function stepMatches(melds, stepIndex = cur().step) {
+  const want = STEPS[stepIndex];
+  if (!want) return false;
   if (melds.length !== want.length) return false;
   const pool = want.slice();
   for (const m of melds) {
@@ -676,32 +681,50 @@ function finishRound() {
   G.phase = 'roundover';
   const outP = cur();
   outP.out = true;
-  const res = { goOut: G.turn, rows: [] };
+  const finishers = [];
+  const res = { goOut: G.turn, finishers, winners: [], rows: [] };
   for (let i = 0; i < G.players.length; i++) {
     const p = G.players[i];
+    const step = p.step;
+    const advanced = p.laid && step < ROUNDS;
+    if (advanced) {
+      p.step = step + 1;
+      if (p.step === ROUNDS) finishers.push(i);
+    }
     const cards = p.hand.filter((c) => c);
     const pts = cards.length ? handPts(cards) : 0;
     res.rows.push({
       name: p.name,
       pts,
       cards,
+      step,
+      advanced,
     });
   }
   for (let i = 0; i < G.players.length; i++)
     if (res.rows[i].cards.length)
       G.players[i].score += res.rows[i].pts;
+  if (finishers.length) {
+    if (finishers.length === 1) {
+      res.winners = finishers.slice();
+    } else {
+      const lowestScore = Math.min(
+        ...finishers.map((i) => G.players[i].score),
+      );
+      res.winners = finishers.filter(
+        (i) => G.players[i].score === lowestScore,
+      );
+    }
+    G.phase = 'gameover';
+  }
   G.roundResult = res;
   addLog(`${outP.name} went out in round ${G.round + 1}!`);
   render();
-  showRoundOver();
+  if (G.phase === 'gameover') showGameOver();
+  else showRoundOver();
 }
 function continueRound() {
   G.round++;
-  if (G.round >= ROUNDS) {
-    G.phase = 'gameover';
-    showGameOver();
-    return;
-  }
   G.dealer = (G.dealer + 1) % G.players.length;
   closeModal();
   startRound();
@@ -729,8 +752,9 @@ function combos(arr, size, limit) {
 // Find a legal way to lay down the step: look for each required meld in turn,
 // so a hand that can lay down is never missed just because the partition search
 // happened to return a different grouping first.
-function aiFindLaydown(hand) {
-  const want = STEPS[G.round];
+function aiFindLaydown(hand, stepIndex = cur().step) {
+  const want = STEPS[stepIndex];
+  if (!want) return null;
   const taken = new Set();
   const melds = [];
   const search = (i) => {
@@ -803,7 +827,7 @@ function aiPlay() {
       }
       p.laid = true;
       addLog(
-        `${p.name} laid down step ${G.round + 1}: ${stepText(G.round)}.`,
+        `${p.name} laid down step ${p.step + 1}: ${stepText(p.step)}.`,
       );
       if (!p.hand.length) {
         finishRound();
@@ -1028,9 +1052,10 @@ function onlineRefresh() {
       players: st.players.map((p) => ({
         name: p.name,
         score: p.score,
+        step: p.step || 0,
         out: p.out,
         ai: false,
-        laid: false,
+        laid: !!p.laid,
         hand: (p.hand || []).slice(),
       })),
       round: st.round,
@@ -1082,8 +1107,7 @@ function renderWaitingOnly() {
   const st = ON.state;
   if (!st || !ON.active) return;
   document.getElementById('roundInfo').innerHTML =
-    'Round <b>—</b> of ' +
-    ROUNDS +
+    'Round <b>—</b>' +
     (ON.code
       ? ` · Room <b class="gold-text">${esc(ON.code)}</b>`
       : '');
@@ -1122,7 +1146,7 @@ function render() {
   if (aiTurnPending()) return;
   // header
   document.getElementById('roundInfo').innerHTML =
-    `Round <b>${Math.min(G.round + 1, ROUNDS)}</b> of ${ROUNDS}` +
+    `Round <b>${G.round + 1}</b>` +
     (ON.active && ON.code
       ? ` · Room <b class="gold-text">${esc(ON.code)}</b>`
       : '');
@@ -1130,13 +1154,15 @@ function render() {
   board.innerHTML = '';
   G.players.forEach((p, i) => {
     const d = document.createElement('div');
+    const progress =
+      p.step >= ROUNDS ? 'Complete' : `Step ${p.step + 1}/${ROUNDS}`;
     d.className =
       'chip' +
       (i === G.turn && G.phase !== 'roundover' && G.phase !== 'gameover'
         ? ' turn'
         : '') +
       (p.out ? ' done' : '');
-    d.innerHTML = `<div class="player-name">${i === G.turn && G.phase !== 'roundover' && G.phase !== 'gameover' ? '<span class="dot"></span>' : ''}${esc(p.name)}</div><div class="player-stats">${p.score} pts · ${p.hand.length} cards</div>`;
+    d.innerHTML = `<div class="player-name">${i === G.turn && G.phase !== 'roundover' && G.phase !== 'gameover' ? '<span class="dot"></span>' : ''}${esc(p.name)}</div><div class="player-stats">${p.score} pts · ${p.hand.length} cards · ${progress}</div>`;
     board.appendChild(d);
   });
 
@@ -1226,14 +1252,15 @@ function render() {
 
   // hint
   const hint = document.getElementById('hint');
-  const need = stepText(G.round);
+  const need =
+    p.step < ROUNDS ? stepText(p.step) : 'All 20 steps completed.';
   if (!myTurn)
     hint.innerHTML = `<b class="gold-text">${esc(p.name)}</b> is taking a turn. You will see it here as soon as they finish.`;
   else if (G.phase === 'draw') hint.innerHTML = `Waiting for a draw.`;
   else if (p.laid)
     hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
   else
-    hint.innerHTML = `Step ${G.round + 1}: <b>${need}</b>. Select cards from your hand, then press <b>Lay down</b>. Select a single card and press <b>Add to meld</b> to put it on a meld.`;
+    hint.innerHTML = `Step ${p.step + 1}: <b>${need}</b>. Select cards from your hand, then press <b>Lay down</b>. Select a single card and press <b>Add to meld</b> to put it on a meld.`;
 
   // melds
   const meldsEl = document.getElementById('melds');
@@ -1317,7 +1344,9 @@ function render() {
 
   // step panel
   document.getElementById('stepBig').textContent =
-    `Step ${G.round + 1} of ${ROUNDS}`;
+    p.step < ROUNDS
+      ? `Step ${p.step + 1} of ${ROUNDS}`
+      : `Step ${ROUNDS} complete`;
   document.getElementById('stepNeed').textContent = need;
 
   // actions
@@ -1381,19 +1410,23 @@ function toast(msg) {
 function showRoundOver() {
   const r = G.roundResult;
   const rows = r.rows
-    .map(
-      (row) =>
-        `<tr><td>${esc(row.name)}</td><td>${row.pts > 0 ? '+' : ''}${row.pts}</td><td class="muted">${G.players.find((p) => p.name === row.name).score}</td></tr>`,
-    )
+    .map((row, i) => {
+      const progress = row.advanced
+        ? row.step + 1 >= ROUNDS
+          ? 'Completed all 20 steps'
+          : `Next: step ${row.step + 2}`
+        : `Repeats step ${row.step + 1}`;
+      return `<tr><td>${esc(row.name)}<div class="muted">${progress}</div></td><td>${row.pts > 0 ? '+' : ''}${row.pts}</td><td class="muted">${G.players[i].score}</td></tr>`;
+    })
     .join('');
   openModal(`
     <h2>Round ${G.round + 1} complete</h2>
-    <p>${esc(r.rows[r.goOut].name)} went out. Scores for this round:</p>
+    <p>${esc(r.rows[r.goOut].name)} went out. Players who laid down advance; others repeat their step.</p>
     <table class="score-table compact">
       <tr class="table-header"><th>Player</th><th>Round</th><th>Total</th></tr>
       ${rows}
     </table>
-    <div class="row mt-14"><button class="btn" id="mNext">${G.round + 1 >= ROUNDS ? 'See final scores' : 'Next round'}</button></div>
+    <div class="row mt-14"><button class="btn" id="mNext">Next round</button></div>
   `);
   document.getElementById('mNext').onclick = () => {
     if (ON.active) {
@@ -1404,14 +1437,30 @@ function showRoundOver() {
   };
 }
 function showGameOver() {
+  const result = G.roundResult;
+  const finalists = new Set(result.finishers);
+  const winners = new Set(result.winners);
   const sorted = G.players
-    .map((p, i) => ({ ...p }))
-    .sort((a, b) => a.score - b.score);
+    .map((p, i) => ({ ...p, index: i }))
+    .sort((a, b) => {
+      const group = (p) =>
+        winners.has(p.index) ? 0 : finalists.has(p.index) ? 1 : 2;
+      return group(a) - group(b) || a.score - b.score;
+    });
+  const winnerNames = result.winners
+    .map((i) => esc(G.players[i].name))
+    .join(', ');
+  const winnerText =
+    result.finishers.length === 1
+      ? `${winnerNames} wins as the only player to complete step 20.`
+      : result.winners.length === 1
+        ? `${winnerNames} wins with the lowest score among the players who completed step 20.`
+        : `${winnerNames} tie for the lowest score among the players who completed step 20.`;
   openModal(`
     <h2>Game over 🏆</h2>
-    <p>Lowest total wins.</p>
+    <p>${winnerText}</p>
     <table class="score-table large">
-      ${sorted.map((p, i) => `<tr><td>${i + 1}. ${esc(p.name)}</td><td>${p.score} pts</td></tr>`).join('')}
+      ${sorted.map((p, i) => `<tr><td>${winners.has(p.index) ? '🏆 ' : `${i + 1}. `}${esc(p.name)}</td><td>${p.score} pts</td></tr>`).join('')}
     </table>
     <div class="row mt-16"><button class="btn" id="mNew">New game</button></div>
   `);
@@ -1453,7 +1502,7 @@ function setupModal(flow) {
     : `Choose <b>Friends online</b> to create a room. Share its code with friends; the game starts automatically when all selected players have joined.`;
   openModal(`
     <h2>Russian Rummy</h2>
-    <p>Twenty rounds, each with a required combination. Lowest total points at the end wins.</p>
+    <p>Advance through 20 steps by laying down each required combination. The first player to complete step 20 wins; if multiple players complete it in the same hand, the one with the lowest total score wins.</p>
     ${modeField}
     <div class="field mb-10" id="nPlayersRow">
       <label id="nPlayersLbl">Players (2–6)</label>
@@ -1564,10 +1613,10 @@ function rulesModal() {
       <b>Deck:</b> 2 decks plus 4 jokers (2–6 players).<br>
       <b>Deal:</b> 12 cards each; the rest is the stock, one card starts the discard pile.<br>
       <b>Wild cards:</b> Jokers and all 2s. A wild can stand in for any card in a set or run. Play its natural match from your hand and click the highlighted wild to swap; the wild returns to your hand.<br>
-      <b>A turn:</b> draw one card (stock or the top of the discard pile) → optionally lay down the round's step → optionally add cards to melds already on the table → discard one card.<br>
+      <b>A turn:</b> draw one card (stock or the top of the discard pile) → optionally lay down your current step → optionally add cards to melds already on the table → discard one card.<br>
       <b>Going out:</b> lay down your step and discard your last card. The round ends at once.<br>
       <b>Scoring:</b> wild 20 · Ace 15 · King, Queen, Jack, 10 = 10 · 3–9 = 5.<br>
-      At the end of each round, only players with cards left add those cards' points to their total. Players with no cards left score 0; scores never decrease. Lowest total after round 20 wins.
+      At the end of each round, only players with cards left add those cards' points to their total. Players with no cards left score 0; scores never decrease. Players who laid down advance to their next step; players who did not repeat their current step. The first player to complete step 20 wins. If multiple players complete it in the same hand, the one with the lowest total score wins.
     </p>
     <p class="rules-note"><b>The 20 steps</b> are available from the Steps button in the side panel.</p>
     <div class="row"><button class="btn" id="mClose">Close</button></div>
@@ -1580,7 +1629,8 @@ function rulesModal() {
 function stepsModal() {
   const splitAt = Math.ceil(STEPS.length / 2);
   const roundItem = (i) => {
-    return `<li class="${G && G.round === i ? 'current' : ''}"><span class="round-number">Step ${i + 1}</span><span>${stepText(i)}</span></li>`;
+    const currentStep = G && G.players[mySeat()] && G.players[mySeat()].step;
+    return `<li class="${currentStep === i ? 'current' : ''}"><span class="round-number">Step ${i + 1}</span><span>${stepText(i)}</span></li>`;
   };
   const firstColumn = STEPS.slice(0, splitAt)
     .map((_, i) => roundItem(i))

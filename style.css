@@ -336,8 +336,32 @@
         -webkit-user-select: none;
       }
       .hand .card.dragging {
-        opacity: 0.45;
+        opacity: 0.8;
+        outline: 3px solid var(--gold);
+        outline-offset: 1px;
+        box-shadow: 0 0 16px rgba(232, 197, 106, 0.7);
+        transform: translateY(-8px) scale(1.03);
         cursor: grabbing;
+        z-index: 2;
+      }
+      .hand .card.drop-before::before,
+      .hand .card.drop-after::after {
+        content: '';
+        position: absolute;
+        top: -8px;
+        bottom: -8px;
+        width: 4px;
+        border-radius: 4px;
+        background: var(--gold);
+        box-shadow: 0 0 10px rgba(232, 197, 106, 0.9);
+        pointer-events: none;
+        z-index: 3;
+      }
+      .hand .card.drop-before::before {
+        left: -6px;
+      }
+      .hand .card.drop-after::after {
+        right: -6px;
       }
       .hint {
         font-size: 12px;

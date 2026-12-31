@@ -905,6 +905,7 @@ function cardEl(c, opts = {}) {
     }
     d.addEventListener('dragstart', (e) => {
       ui.dragCardId = c.id;
+      clearHandDropIndicator();
       d.classList.add('dragging');
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = 'move';
@@ -912,11 +913,16 @@ function cardEl(c, opts = {}) {
       }
     });
     d.addEventListener('dragover', (e) => {
-      if (ui.dragCardId) e.preventDefault();
+      if (ui.dragCardId) {
+        e.preventDefault();
+        const rect = d.getBoundingClientRect();
+        setHandDropIndicator(d, e.clientX > rect.left + rect.width / 2);
+      }
     });
     d.addEventListener('drop', (e) => {
       e.preventDefault();
       const from = ui.dragCardId;
+      clearHandDropIndicator();
       if (from && from !== c.id) {
         const rect = d.getBoundingClientRect();
         moveHandCard(from, c.id, e.clientX > rect.left + rect.width / 2);
@@ -925,6 +931,7 @@ function cardEl(c, opts = {}) {
     d.addEventListener('dragend', () => {
       ui.dragCardId = null;
       d.classList.remove('dragging');
+      clearHandDropIndicator();
       ui.suppressHandClick = true;
       setTimeout(() => {
         ui.suppressHandClick = false;
@@ -979,6 +986,20 @@ function moveHandCard(from, to, after) {
   const targetIndex = order.indexOf(to);
   order.splice(targetIndex + (after ? 1 : 0), 0, from);
   render();
+}
+function clearHandDropIndicator() {
+  const handEl = document.getElementById('hand');
+  if (!handEl) return;
+  handEl
+    .querySelectorAll('.drop-before, .drop-after')
+    .forEach((card) => {
+      card.classList.remove('drop-before', 'drop-after');
+    });
+}
+function setHandDropIndicator(card, after) {
+  clearHandDropIndicator();
+  if (card && card.rrCardId !== ui.dragCardId)
+    card.classList.add(after ? 'drop-after' : 'drop-before');
 }
 
 /* ---------- online room (server-driven) ---------- */
@@ -1829,7 +1850,6 @@ handArea.addEventListener(
       startX: touch.clientX,
       startY: touch.clientY,
       scrollLeft: handArea.scrollLeft,
-      targetId: null,
       dragging: false,
       scrolling: false,
       timer: 0,
@@ -1861,8 +1881,12 @@ handArea.addEventListener(
       const card = target && target.closest
         ? target.closest('.hand .card')
         : null;
-      state.targetId =
-        card && handArea.contains(card) ? card.rrCardId : null;
+      const targetCard = card && handArea.contains(card) ? card : null;
+      const rect = targetCard && targetCard.getBoundingClientRect();
+      setHandDropIndicator(
+        targetCard,
+        !!rect && touch.clientX > rect.left + rect.width / 2,
+      );
     } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
       clearTimeout(state.timer);
       if (Math.abs(dx) > Math.abs(dy)) {
@@ -1895,6 +1919,7 @@ handArea.addEventListener(
         card && handArea.contains(card) ? card.rrCardId : null;
       state.card.classList.remove('dragging');
       ui.dragCardId = null;
+      clearHandDropIndicator();
       ui.suppressHandClick = true;
       setTimeout(() => {
         ui.suppressHandClick = false;
@@ -1921,6 +1946,7 @@ handArea.addEventListener('touchcancel', () => {
   if (!state) return;
   clearTimeout(state.timer);
   state.card.classList.remove('dragging');
+  clearHandDropIndicator();
   ui.touchDrag = null;
   ui.dragCardId = null;
 });

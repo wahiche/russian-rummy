@@ -895,10 +895,14 @@ function cardEl(c, opts = {}) {
   }
   if (opts.draggable) {
     d.rrCardId = c.id;
-    d.draggable =
-      typeof window === 'undefined' ||
-      !window.matchMedia ||
-      !window.matchMedia('(pointer: coarse)').matches;
+    const coarsePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches;
+    d.draggable = !coarsePointer;
+    if (coarsePointer) {
+      d.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
     d.addEventListener('dragstart', (e) => {
       ui.dragCardId = c.id;
       d.classList.add('dragging');
@@ -1859,7 +1863,7 @@ handArea.addEventListener(
         : null;
       state.targetId =
         card && handArea.contains(card) ? card.rrCardId : null;
-    } else if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+    } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
       clearTimeout(state.timer);
       if (Math.abs(dx) > Math.abs(dy)) {
         state.scrolling = true;

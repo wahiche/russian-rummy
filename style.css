@@ -331,6 +331,10 @@
       .hand .card[draggable='true'] {
         cursor: grab;
       }
+      .hand .card {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+      }
       .hand .card.dragging {
         opacity: 0.45;
         cursor: grabbing;

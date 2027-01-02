@@ -260,6 +260,9 @@ const ui = {
   dragCardId: null,
   suppressHandClick: false,
   touchDrag: null,
+  addCards: null,
+  laydownBuilder: null,
+  laydownBuilders: Object.create(null),
 };
 
 function newGame(names, aiSeats) {
@@ -267,6 +270,9 @@ function newGame(names, aiSeats) {
   // names starting with "AI" and those seats are still the computer's)
   const bots = Array.isArray(aiSeats) ? aiSeats : null;
   ui.handOrders = Object.create(null);
+  ui.laydownBuilder = null;
+  ui.laydownBuilders = Object.create(null);
+  ui.addCards = null;
   G = {
     players: names.map((n, i) => ({
       name: n,
@@ -295,6 +301,9 @@ function newGame(names, aiSeats) {
 
 function startRound() {
   ui.handOrders = Object.create(null);
+  ui.laydownBuilder = null;
+  ui.laydownBuilders = Object.create(null);
+  ui.addCards = null;
   const deck = shuffle(makeDeck());
   G.stock = deck;
   G.discard = [];
@@ -379,6 +388,302 @@ function me() {
   return G.players[mySeat()] || cur();
 }
 
+function createLaydownBuilder(stepIndex, key) {
+  return {
+    key,
+    step: stepIndex,
+    groups: STEPS[stepIndex].map(([min, type]) => ({
+      min,
+      type,
+      cards: type === 'run' ? new Array(min).fill(null) : [],
+    })),
+  };
+}
+function laydownBuilderKey(stepIndex) {
+  return `${ON.active ? ON.code : 'local'}:${mySeat()}:${G.round}:${stepIndex}`;
+}
+function getLaydownBuilder(stepIndex) {
+  const key = laydownBuilderKey(stepIndex);
+  if (!ui.laydownBuilders[key])
+    ui.laydownBuilders[key] = createLaydownBuilder(stepIndex, key);
+  ui.laydownBuilder = ui.laydownBuilders[key];
+  return ui.laydownBuilder;
+}
+function clearLaydownBuilder(builder = ui.laydownBuilder) {
+  if (!builder) return;
+  delete ui.laydownBuilders[builder.key];
+  if (ui.laydownBuilder === builder) ui.laydownBuilder = null;
+}
+function builderCardIds(builder = ui.laydownBuilder) {
+  const ids = new Set();
+  if (builder)
+    for (const group of builder.groups)
+      for (const id of group.cards)
+        if (id) ids.add(id);
+  return ids;
+}
+function builderMelds(builder = ui.laydownBuilder) {
+  if (!builder || builder.step >= ROUNDS) return null;
+  const hand = (me().hand || []).filter((card) => card);
+  const byId = new Map(hand.map((card) => [card.id, card]));
+  const used = new Set();
+  const melds = [];
+  for (const group of builder.groups) {
+    const ids = group.cards.filter((id) => id);
+    const uniqueIds = new Set(ids);
+    if (
+      ids.length < group.min ||
+      uniqueIds.size !== ids.length ||
+      ids.some((id) => used.has(id))
+    )
+      return null;
+    ids.forEach((id) => used.add(id));
+    if (group.type === 'run' && group.cards.some((id) => !id)) return null;
+    const cards = group.cards
+      .filter((id) => id)
+      .map((id) => byId.get(id));
+    if (cards.some((card) => !card) || !isLegalMeld({ type: group.type, cards }))
+      return null;
+    melds.push({ type: group.type, cards });
+  }
+  return stepMatches(melds, builder.step) ? melds : null;
+}
+function builderCardsNeeded(builder) {
+  if (!builder) return 0;
+  return builder.groups.reduce((needed, group) => {
+    const staged = group.cards.filter((id) => id).length;
+    return (
+      needed +
+      (group.type === 'run'
+        ? group.cards.filter((id) => !id).length
+        : Math.max(0, group.min - staged))
+    );
+  }, 0);
+}
+function arrangeBuilderRun(group, addedIds, byId) {
+  const fixed = group.cards.map((id) => (id ? byId.get(id) : null));
+  const holes = fixed.filter((card) => !card).length;
+  const length = fixed.length + addedIds.length - holes;
+  if (addedIds.length < holes || length < group.min || length > 14)
+    return null;
+  const added = addedIds.map((id) => byId.get(id));
+  const cards = [...fixed.filter((card) => card), ...added];
+  const naturals = cards.filter(
+    (card) => !card.joker && !isWildRank(card.rank),
+  );
+  if (
+    !naturals.length ||
+    naturals.some((card) => card.suit !== naturals[0].suit)
+  )
+    return null;
+  const addedNaturals = added.filter(
+    (card) => !card.joker && !isWildRank(card.rank),
+  );
+  const addedWilds = added.filter(
+    (card) => card.joker || isWildRank(card.rank),
+  );
+  const fixedWild = (card) => card && (card.joker || isWildRank(card.rank));
+
+  for (let start = 1; start + length - 1 <= 14; start++) {
+    const slots = new Array(length).fill(null);
+    let valid = true;
+    fixed.forEach((card, index) => {
+      if (!card) return;
+      if (fixedWild(card)) {
+        slots[index] = card;
+        return;
+      }
+      const rank = (card.rank === 1 ? [1, 14] : [card.rank]).find(
+        (value) => value >= start && value - start === index,
+      );
+      if (rank == null) valid = false;
+      else slots[index] = card;
+    });
+    if (!valid) continue;
+
+    function placeNatural(index) {
+      if (index === addedNaturals.length) {
+        const open = [];
+        slots.forEach((card, slot) => {
+          if (!card) open.push(slot);
+        });
+        if (open.length !== addedWilds.length) return null;
+        open.forEach((slot, i) => {
+          slots[slot] = addedWilds[i];
+        });
+        return slots.map((card) => card.id);
+      }
+      const card = addedNaturals[index];
+      for (const rank of card.rank === 1 ? [1, 14] : [card.rank]) {
+        const slot = rank - start;
+        if (slot < 0 || slot >= length || slots[slot]) continue;
+        slots[slot] = card;
+        const result = placeNatural(index + 1);
+        if (result) return result;
+        slots[slot] = null;
+      }
+      return null;
+    }
+
+    const result = placeNatural(0);
+    if (result) return result;
+  }
+  return null;
+}
+function forEachCombination(values, count, visit) {
+  const chosen = [];
+  function search(start) {
+    if (chosen.length === count) return visit(chosen.slice());
+    const needed = count - chosen.length;
+    for (let i = start; i <= values.length - needed; i++) {
+      chosen.push(values[i]);
+      if (search(i + 1)) return true;
+      chosen.pop();
+    }
+    return false;
+  }
+  return search(0);
+}
+function builderMeldsWithSelection(builder, selectedCards) {
+  if (!builder || builder.step >= ROUNDS || !selectedCards.length) return null;
+  const hand = (me().hand || []).filter((card) => card);
+  const byId = new Map(hand.map((card) => [card.id, card]));
+  const selectedIds = selectedCards.map((card) => card.id);
+  if (
+    new Set(selectedIds).size !== selectedIds.length ||
+    selectedIds.some((id) => !byId.has(id))
+  )
+    return null;
+
+  const stagedIds = builder.groups.flatMap((group) =>
+    group.cards.filter((id) => id),
+  );
+  if (
+    new Set(stagedIds).size !== stagedIds.length ||
+    stagedIds.some((id) => !byId.has(id) || selectedIds.includes(id))
+  )
+    return null;
+
+  const memo = new Map();
+  function solve(groupIndex, remainingIds) {
+    if (groupIndex === builder.groups.length)
+      return remainingIds.length ? null : [];
+    const key = `${groupIndex}:${remainingIds.join(',')}`;
+    if (memo.has(key)) return memo.get(key);
+
+    const group = builder.groups[groupIndex];
+    const staged = group.cards.filter((id) => id);
+    const needed =
+      group.type === 'run'
+        ? group.cards.filter((id) => !id).length
+        : Math.max(0, group.min - staged.length);
+    const maxCount =
+      group.type === 'set'
+        ? Math.min(remainingIds.length, 8 - staged.length)
+        : Math.min(
+          remainingIds.length,
+          14 - group.cards.length + group.cards.filter((id) => !id).length,
+        );
+    if (!['set', 'run'].includes(group.type) || needed > maxCount) {
+      memo.set(key, null);
+      return null;
+    }
+
+    for (let count = needed; count <= maxCount; count++) {
+      let solution = null;
+      forEachCombination(remainingIds, count, (addedIds) => {
+        let cards;
+        if (group.type === 'set') {
+          cards = [...staged, ...addedIds].map((id) => byId.get(id));
+          if (
+            cards.length < group.min ||
+            !isLegalMeld({ type: 'set', cards })
+          )
+            return false;
+        } else {
+          const orderedIds = arrangeBuilderRun(group, addedIds, byId);
+          if (!orderedIds) return false;
+          cards = orderedIds.map((id) => byId.get(id));
+        }
+        const added = new Set(addedIds);
+        const rest = remainingIds.filter((id) => !added.has(id));
+        const tail = solve(groupIndex + 1, rest);
+        if (!tail) return false;
+        solution = [{ type: group.type, cards }, ...tail];
+        return true;
+      });
+      if (solution) {
+        memo.set(key, solution);
+        return solution;
+      }
+    }
+    memo.set(key, null);
+    return null;
+  }
+
+  const melds = solve(0, selectedIds);
+  return melds && stepMatches(melds, builder.step) ? melds : null;
+}
+function builderPayload(builder = ui.laydownBuilder) {
+  return builder
+    ? builder.groups.map((group) => ({
+      type: group.type,
+      cards: group.cards.filter((id) => id),
+    }))
+    : [];
+}
+function placeBuilderCard(cardId, groupIndex, slotIndex, edge, after) {
+  const builder = ui.laydownBuilder;
+  const player = me();
+  if (
+    !builder ||
+    G.phase !== 'act' ||
+    player.laid ||
+    (ON.active && (G.turn !== ON.seat || !ON.connected))
+  )
+    return;
+  if (!(player.hand || []).some((card) => card && card.id === cardId)) return;
+  const group = builder.groups[groupIndex];
+  if (!group || builderCardIds(builder).has(cardId)) return;
+  ui.sel.clear();
+  if (group.type === 'set') {
+    group.cards.push(cardId);
+  } else if (edge === 'left') {
+    group.cards.unshift(cardId);
+  } else if (edge === 'right') {
+    group.cards.push(cardId);
+  } else if (Number.isInteger(slotIndex)) {
+    if (slotIndex < group.cards.length && !group.cards[slotIndex])
+      group.cards[slotIndex] = cardId;
+    else if (slotIndex >= group.cards.length)
+      group.cards.push(cardId);
+    else
+      group.cards.splice(slotIndex + (after ? 1 : 0), 0, cardId);
+  }
+  render();
+}
+function removeBuilderCard(groupIndex, slotIndex) {
+  const builder = ui.laydownBuilder;
+  const group = builder && builder.groups[groupIndex];
+  if (!group) return;
+  if (group.type === 'run' && group.cards.length > group.min)
+    group.cards.splice(slotIndex, 1);
+  else if (group.type === 'run') group.cards[slotIndex] = null;
+  else group.cards.splice(slotIndex, 1);
+  render();
+}
+function clearBuilderDropIndicator() {
+  const root = document.getElementById('laydownBuilder');
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('.builder-dropzone.drop-target').forEach((zone) => {
+    zone.classList.remove('drop-target');
+  });
+}
+function setBuilderDropIndicator(zone) {
+  clearBuilderDropIndicator();
+  if (zone) zone.classList.add('drop-target');
+}
+
 /* ---------- drawing ---------- */
 function drawStock() {
   if (G.phase !== 'draw') return;
@@ -438,26 +743,61 @@ function selectionCards() {
     return aPosition - bPosition;
   });
 }
-function layDown() {
-  if (G.phase !== 'act' || hasLaid()) return;
+function layDown(meldPlan) {
+  if (G.phase !== 'act' || hasLaid()) return false;
   const stepIndex = cur().step;
-  const chosen = selectionCards();
-  if (!chosen.length) {
-    toast('Select the cards for your melds first.');
-    return;
+  let melds;
+  if (Array.isArray(meldPlan)) {
+    const byId = new Map(
+      cur().hand.filter((card) => card).map((card) => [card.id, card]),
+    );
+    const used = new Set();
+    melds = [];
+    for (const group of meldPlan) {
+      if (
+        !group ||
+        !['set', 'run'].includes(group.type) ||
+        !Array.isArray(group.cards)
+      ) {
+        toast('The laydown groups are invalid.');
+        return false;
+      }
+      const cards = [];
+      for (const id of group.cards) {
+        const card = byId.get(id);
+        if (!card || used.has(id)) {
+          toast('Each laydown card must be in your hand and used once.');
+          return false;
+        }
+        used.add(id);
+        cards.push(card);
+      }
+      melds.push({ type: group.type, cards });
+    }
+    if (!melds.length || melds.some((meld) => !isLegalMeld(meld))) {
+      toast('Each requirement must contain a valid set or run.');
+      return false;
+    }
+  } else {
+    const chosen = selectionCards();
+    if (!chosen.length) {
+      toast('Select cards or drag them into the labelled requirement groups first.');
+      return false;
+    }
+    const plan = splitIntoMelds(chosen);
+    if (!plan.ok) {
+      toast(plan.why);
+      return false;
+    }
+    melds = plan.melds;
   }
-  const plan = splitIntoMelds(chosen);
-  if (!plan.ok) {
-    toast(plan.why);
-    return;
-  }
-  if (!stepMatches(plan.melds, stepIndex)) {
+  if (!stepMatches(melds, stepIndex)) {
     toast(
       `That is not step ${stepIndex + 1}. You need: ${stepText(stepIndex)}.`,
     );
-    return;
+    return false;
   }
-  for (const m of plan.melds) {
+  for (const m of melds) {
     G.melds.push({
       id: 'm' + uid++,
       type: m.type,
@@ -468,6 +808,7 @@ function layDown() {
       cur().hand = cur().hand.filter((h) => h.id !== c.id);
   }
   ui.sel.clear();
+  clearLaydownBuilder(ui.laydownBuilders[laydownBuilderKey(stepIndex)]);
   cur().laid = true;
   G.laidDown = true;
   addLog(
@@ -475,9 +816,10 @@ function layDown() {
   );
   if (!cur().hand.length) {
     finishRound();
-    return;
+    return true;
   }
   render();
+  return true;
 }
 
 // Split a selection into melds: a partition search over every legal grouping,
@@ -545,28 +887,40 @@ function stepMatches(melds, stepIndex = cur().step) {
 function addToMeld() {
   if (G.phase !== 'act') return;
   const chosen = selectionCards();
-  if (chosen.length !== 1) {
-    toast('Select exactly one card, then press Add to meld.');
+  if (!chosen.length) {
+    toast('Select one or more cards to add to a meld.');
     return;
   }
-  const c = chosen[0];
-  const targets = meldTargets(c);
+  const targets = meldTargetsForCards(chosen);
   if (!targets.length) {
-    toast(`${cardName(c)} does not fit any meld on the table.`);
+    toast(
+      chosen.length > 1
+        ? 'Those cards do not fit together on a set.'
+        : `${cardName(chosen[0])} does not fit any meld on the table.`,
+    );
     return;
   }
   if (targets.length === 1) {
-    doAdd(targets[0], c);
+    doAddCards(targets[0], chosen);
     return;
   }
   ui.sel.clear();
-  ui.addCard = c.id;
+  ui.addCards = chosen.map((card) => card.id);
   render();
-  toast('Two melds can take it — press Add here on the one you want.');
+  toast('Choose which meld to add the selected cards to.');
 }
 function meldTargets(c) {
   return G.melds.filter((m) =>
     isLegalMeld({ type: m.type, cards: [...m.cards, c] }),
+  );
+}
+function meldTargetsForCards(cards) {
+  if (cards.length === 1) return meldTargets(cards[0]);
+  if (cards.length < 2) return [];
+  return G.melds.filter(
+    (meld) =>
+      meld.type === 'set' &&
+      isLegalMeld({ type: 'set', cards: [...meld.cards, ...cards] }),
   );
 }
 function wildSwapTargets(c) {
@@ -624,7 +978,7 @@ function doSwap(meld, wild, replacement) {
     if (orderIndex >= 0) order[orderIndex] = wild.id;
   }
   ui.sel.clear();
-  ui.addCard = null;
+  ui.addCards = null;
   addLog(
     `${cur().name} swapped ${cardName(replacement)} for ${cardName(wild)} in a meld.`,
   );
@@ -632,16 +986,44 @@ function doSwap(meld, wild, replacement) {
   return true;
 }
 function doAdd(meld, c) {
-  meld.cards.push(c);
-  cur().hand = cur().hand.filter((h) => h.id !== c.id);
+  return doAddCards(meld, [c]);
+}
+function doAddCards(meld, cards) {
+  if (
+    G.phase !== 'act' ||
+    !meld ||
+    !Array.isArray(cards) ||
+    !cards.length ||
+    cards.some((card) => !card)
+  )
+    return false;
+  const target = G.melds.find((candidate) => candidate.id === meld.id);
+  const ids = cards.map((card) => card.id);
+  const uniqueIds = new Set(ids);
+  const handIds = new Set(cur().hand.map((card) => card.id));
+  if (
+    !target ||
+    uniqueIds.size !== ids.length ||
+    ids.some((id) => !handIds.has(id)) ||
+    (cards.length > 1 && target.type !== 'set') ||
+    !isLegalMeld({ type: target.type, cards: [...target.cards, ...cards] })
+  )
+    return false;
+  target.cards.push(...cards);
+  cur().hand = cur().hand.filter((card) => !uniqueIds.has(card.id));
   ui.sel.clear();
-  ui.addCard = null;
-  addLog(`${cur().name} added ${cardName(c)} to a meld on the table.`);
+  ui.addCards = null;
+  addLog(
+    cards.length === 1
+      ? `${cur().name} added ${cardName(cards[0])} to a meld on the table.`
+      : `${cur().name} added ${cards.length} cards to a set on the table.`,
+  );
   if (!cur().hand.length && hasLaid()) {
     finishRound();
-    return;
+    return true;
   }
   render();
+  return true;
 }
 
 /* ---------- discard / round end ---------- */
@@ -930,6 +1312,7 @@ function cardEl(c, opts = {}) {
     d.addEventListener('dragstart', (e) => {
       ui.dragCardId = c.id;
       clearHandDropIndicator();
+      clearBuilderDropIndicator();
       d.classList.add('dragging');
       if (e.dataTransfer) {
         e.dataTransfer.effectAllowed = 'move';
@@ -956,6 +1339,7 @@ function cardEl(c, opts = {}) {
       ui.dragCardId = null;
       d.classList.remove('dragging');
       clearHandDropIndicator();
+      clearBuilderDropIndicator();
       ui.suppressHandClick = true;
       setTimeout(() => {
         ui.suppressHandClick = false;
@@ -963,6 +1347,217 @@ function cardEl(c, opts = {}) {
     });
   }
   return d;
+}
+function builderDropZone(groupIndex, slotIndex, edge, mode, label) {
+  const zone = document.createElement('div');
+  zone.className = 'builder-slot builder-dropzone';
+  zone.textContent = label || '+';
+  zone.dataset.groupIndex = groupIndex;
+  if (slotIndex != null) zone.dataset.slotIndex = slotIndex;
+  if (edge) zone.dataset.edge = edge;
+  zone.dataset.mode = mode || 'slot';
+  zone.addEventListener('dragover', (e) => {
+    if (!ui.dragCardId) return;
+    e.preventDefault();
+    setBuilderDropIndicator(zone);
+  });
+  zone.addEventListener('dragleave', (e) => {
+    if (!zone.contains(e.relatedTarget))
+      zone.classList.remove('drop-target');
+  });
+  zone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = zone.getBoundingClientRect();
+    placeBuilderCard(
+      ui.dragCardId,
+      groupIndex,
+      slotIndex,
+      edge,
+      mode === 'position' && e.clientX > rect.left + rect.width / 2,
+    );
+    clearBuilderDropIndicator();
+  });
+  return zone;
+}
+function builderCardSlot(cardId, groupIndex, slotIndex, mode) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'builder-card-slot';
+  if (mode === 'append') {
+    wrapper.classList.add('builder-dropzone');
+    wrapper.dataset.groupIndex = groupIndex;
+    wrapper.dataset.mode = mode;
+  }
+  if (mode === 'position') {
+    wrapper.classList.add('builder-dropzone');
+    wrapper.dataset.groupIndex = groupIndex;
+    wrapper.dataset.slotIndex = slotIndex;
+    wrapper.dataset.mode = mode;
+    wrapper.addEventListener('dragover', (e) => {
+      if (!ui.dragCardId) return;
+      e.preventDefault();
+      setBuilderDropIndicator(wrapper);
+    });
+    wrapper.addEventListener('dragleave', (e) => {
+      if (!wrapper.contains(e.relatedTarget))
+        wrapper.classList.remove('drop-target');
+    });
+    wrapper.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = wrapper.getBoundingClientRect();
+      placeBuilderCard(
+        ui.dragCardId,
+        groupIndex,
+        slotIndex,
+        null,
+        e.clientX > rect.left + rect.width / 2,
+      );
+      clearBuilderDropIndicator();
+    });
+  } else {
+    wrapper.addEventListener('dragover', (e) => {
+      if (!ui.dragCardId) return;
+      e.preventDefault();
+      setBuilderDropIndicator(wrapper);
+    });
+    wrapper.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      placeBuilderCard(ui.dragCardId, groupIndex, null, null, false);
+      clearBuilderDropIndicator();
+    });
+  }
+  return wrapper;
+}
+function renderLaydownBuilder(builder, player, canBuild) {
+  const root = document.getElementById('laydownBuilder');
+  const groupsEl = document.getElementById('builderGroups');
+  if (!builder) {
+    root.classList.add('is-hidden');
+    groupsEl.innerHTML = '';
+    document.getElementById('builderStatus').textContent = '';
+    document.getElementById('btnBuilderLaydown').disabled = true;
+    document.getElementById('btnClearBuilder').disabled = true;
+    return;
+  }
+  root.classList.remove('is-hidden');
+  document.getElementById('builderTitle').textContent =
+    `Build step ${builder.step + 1}`;
+  const byId = new Map(
+    (player.hand || []).filter((card) => card).map((card) => [card.id, card]),
+  );
+  groupsEl.innerHTML = '';
+  builder.groups.forEach((group, groupIndex) => {
+    const sameType = builder.groups.filter(
+      (item) => item.type === group.type && item.min === group.min,
+    );
+    const ordinal =
+      builder.groups
+        .slice(0, groupIndex + 1)
+        .filter(
+          (item) => item.type === group.type && item.min === group.min,
+        ).length;
+    const groupEl = document.createElement('div');
+    groupEl.className = 'builder-group';
+    const requirement = document.createElement('div');
+    requirement.className = 'builder-requirement';
+    requirement.textContent = `${group.type === 'set' ? 'Set' : 'Run'} of ${group.min}`;
+    if (sameType.length > 1) {
+      const count = document.createElement('small');
+      count.textContent = ` ${ordinal} of ${sameType.length}`;
+      requirement.appendChild(count);
+    }
+    groupEl.appendChild(requirement);
+    const slots = document.createElement('div');
+    slots.className = 'builder-slots';
+    const ids = group.cards;
+    const presentIds = ids.filter((id) => id);
+    const cards = presentIds.map((id) => byId.get(id)).filter((card) => card);
+    const groupReady =
+      presentIds.length >= group.min &&
+      cards.length === presentIds.length &&
+      !(group.type === 'run' && ids.some((id) => !id)) &&
+      isLegalMeld({ type: group.type, cards });
+    groupEl.classList.toggle('ready', groupReady);
+
+    if (group.type === 'run') {
+      ids.forEach((id, slotIndex) => {
+        if (id && byId.has(id)) {
+          const wrapper = builderCardSlot(
+            id,
+            groupIndex,
+            slotIndex,
+            'position',
+          );
+          wrapper.appendChild(
+            cardEl(byId.get(id), {
+              pickable: canBuild,
+              onclick: canBuild
+                ? () => removeBuilderCard(groupIndex, slotIndex)
+                : undefined,
+            }),
+          );
+          slots.appendChild(wrapper);
+        } else {
+          slots.appendChild(
+            builderDropZone(groupIndex, slotIndex, null, 'slot'),
+          );
+        }
+      });
+      if (ids.length >= group.min && ids.every((id) => id)) {
+        slots.insertBefore(
+          builderDropZone(groupIndex, null, 'left', 'edge', '←'),
+          slots.firstChild,
+        );
+        slots.appendChild(
+          builderDropZone(groupIndex, null, 'right', 'edge', '→'),
+        );
+      }
+    } else {
+      ids.forEach((id, slotIndex) => {
+        if (byId.has(id)) {
+          const wrapper = builderCardSlot(
+            id,
+            groupIndex,
+            slotIndex,
+            'append',
+          );
+          wrapper.appendChild(
+            cardEl(byId.get(id), {
+              pickable: canBuild,
+              onclick: canBuild
+                ? () => removeBuilderCard(groupIndex, slotIndex)
+                : undefined,
+            }),
+          );
+          slots.appendChild(wrapper);
+        }
+      });
+      for (let i = ids.length; i < group.min; i++)
+        slots.appendChild(builderDropZone(groupIndex, null, null, 'append'));
+      if (ids.length >= group.min)
+        slots.appendChild(
+          builderDropZone(groupIndex, null, null, 'append', '+'),
+        );
+    }
+    groupEl.appendChild(slots);
+    groupsEl.appendChild(groupEl);
+  });
+  const valid = builderMelds(builder);
+  const myTurn = !ON.active || (G.turn === ON.seat && ON.connected);
+  document.getElementById('builderStatus').textContent = !myTurn
+    ? 'Waiting for your turn to build.'
+    : G.phase === 'draw'
+      ? 'Draw a card before building.'
+      : valid
+        ? 'All requirements are complete and valid.'
+        : 'Fill each group to its minimum; extra cards are allowed if they fit.';
+  document.getElementById('btnClearBuilder').disabled =
+    builderCardIds(builder).size === 0 || !canBuild;
+  document.getElementById('btnBuilderLaydown').disabled = !(
+    valid && canBuild
+  );
 }
 function cardName(c) {
   if (c.joker) return 'a Joker';
@@ -1013,7 +1608,7 @@ function moveHandCard(from, to, after) {
 }
 function clearHandDropIndicator() {
   const handEl = document.getElementById('hand');
-  if (!handEl) return;
+  if (!handEl || !handEl.querySelectorAll) return;
   handEl
     .querySelectorAll('.drop-before, .drop-after')
     .forEach((card) => {
@@ -1022,6 +1617,7 @@ function clearHandDropIndicator() {
 }
 function setHandDropIndicator(card, after) {
   clearHandDropIndicator();
+  clearBuilderDropIndicator();
   if (card && card.rrCardId !== ui.dragCardId)
     card.classList.add(after ? 'drop-after' : 'drop-before');
 }
@@ -1106,6 +1702,7 @@ function onlineRefresh() {
 function renderWaitingOnly() {
   const st = ON.state;
   if (!st || !ON.active) return;
+  ui.laydownBuilder = null;
   document.getElementById('roundInfo').innerHTML =
     'Round <b>—</b>' +
     (ON.code
@@ -1114,6 +1711,11 @@ function renderWaitingOnly() {
   const board = document.getElementById('board');
   board.innerHTML = '';
   document.getElementById('hand').innerHTML = '';
+  document.getElementById('laydownBuilder').classList.add('is-hidden');
+  document.getElementById('builderGroups').innerHTML = '';
+  document.getElementById('builderStatus').textContent = '';
+  document.getElementById('btnBuilderLaydown').disabled = true;
+  document.getElementById('btnClearBuilder').disabled = true;
   document.getElementById('melds').innerHTML =
     '<div class="mini">Waiting for the deal…</div>';
   document.getElementById('log').innerHTML = '';
@@ -1124,7 +1726,7 @@ function renderWaitingOnly() {
   document.getElementById('status').innerHTML = 'Waiting for players…';
   const st2 = document.getElementById('status2');
   if (st2) st2.innerHTML = 'Waiting for players…';
-  ['btnMeld', 'btnDiscard'].forEach((id) => {
+  ['btnBuildNow', 'btnMeld', 'btnDiscard'].forEach((id) => {
     const b = document.getElementById(id);
     if (b) b.disabled = true;
   });
@@ -1223,12 +1825,31 @@ function render() {
   // hand — in a room I always see my own seat's cards, whoever's turn it is
   const p = me();
   const myTurn = !ON.active || (G.turn === ON.seat && ON.connected);
+  const canBuild =
+    typeof window !== 'undefined' &&
+    G.phase === 'act' &&
+    myTurn &&
+    !p.laid &&
+    p.step < ROUNDS;
+  let builder = null;
+  if (typeof window !== 'undefined' && p.step < ROUNDS) {
+    if (p.laid) {
+      const completedBuilder =
+        ui.laydownBuilders[laydownBuilderKey(p.step)];
+      if (completedBuilder) clearLaydownBuilder(completedBuilder);
+    } else {
+      builder = getLaydownBuilder(p.step);
+    }
+  }
+  if (!builder) ui.laydownBuilder = null;
+  const assignedIds = builderCardIds(builder);
   const hand = orderedHand((p.hand || []).filter((c) => c));
+  const visibleHand = hand.filter((card) => !assignedIds.has(card.id));
   const handEl = document.getElementById('hand');
   const handScrollLeft = handEl.scrollLeft;
   handEl.innerHTML = '';
   const canSel = G.phase === 'act' && myTurn;
-  for (const c of hand) {
+  for (const c of visibleHand) {
     handEl.appendChild(
       cardEl(c, {
         pickable: canSel,
@@ -1238,7 +1859,7 @@ function render() {
             ui.suppressHandClick = false;
             return;
           }
-          ui.addCard = null;
+          ui.addCards = null;
           if (ui.sel.has(c.id)) ui.sel.delete(c.id);
           else ui.sel.add(c.id);
           render();
@@ -1247,8 +1868,10 @@ function render() {
     );
   }
   handEl.scrollLeft = handScrollLeft;
-  document.getElementById('handInfo').textContent =
-    `${hand.length} cards · ${handPts(hand)} pts in hand`;
+  renderLaydownBuilder(builder, p, canBuild);
+  document.getElementById('handInfo').textContent = builder
+    ? `${visibleHand.length} available · ${assignedIds.size} staged`
+    : `${hand.length} cards · ${handPts(hand)} pts in hand`;
 
   // hint
   const hint = document.getElementById('hint');
@@ -1260,7 +1883,7 @@ function render() {
   else if (p.laid)
     hint.innerHTML = `Step complete. Select one card and press <b>Discard</b> to end your turn — or add cards to melds on the table first.`;
   else
-    hint.innerHTML = `Step ${p.step + 1}: <b>${need}</b>. Select cards from your hand, then press <b>Lay down</b>. Select a single card and press <b>Add to meld</b> to put it on a meld.`;
+    hint.innerHTML = `Step ${p.step + 1}: <b>${need}</b>. Drag cards into the labelled groups above, or select cards and press <b>Add to builder</b> in Actions to arrange them there. Select one card and press <b>Add to meld</b> to put it on a meld.`;
 
   // melds
   const meldsEl = document.getElementById('melds');
@@ -1322,19 +1945,30 @@ function render() {
     cap.className = 'mcap';
     cap.textContent = `${m.type === 'set' ? `Set of ${rankLabel(info.rank || '')}s` : `Run of ${info.suit || ''}`} · ${m.cards.length} cards`;
     d.appendChild(cap);
-    if (ui.addCard && myTurn) {
-      const c = G.players[G.turn].hand.find((h) => h.id === ui.addCard);
-      if (c && meldTargets(c).some((target) => target.id === m.id)) {
+    if (ui.addCards && myTurn) {
+      const ids = ui.addCards.slice();
+      const cards = ids
+        .map((id) => G.players[G.turn].hand.find((card) => card.id === id))
+        .filter((card) => card);
+      if (
+        cards.length === ids.length &&
+        meldTargetsForCards(cards).some((target) => target.id === m.id)
+      ) {
         const b = document.createElement('button');
         b.className = 'btn ghost meld-add-button';
-        b.textContent = 'Add here';
+        b.textContent =
+          cards.length > 1 ? `Add ${cards.length} here` : 'Add here';
         b.onclick = () => {
           if (ON.active) {
-            if (onlineSend({ a: 'add', card: c.id, meld: m.id })) {
-              ui.addCard = null;
+            const action =
+              cards.length === 1
+                ? { a: 'add', card: cards[0].id, meld: m.id }
+                : { a: 'add', cards: ids, meld: m.id };
+            if (onlineSend(action)) {
+              ui.addCards = null;
               render();
             }
-          } else doAdd(m, c);
+          } else doAddCards(m, cards);
         };
         d.appendChild(b);
       }
@@ -1355,18 +1989,38 @@ function render() {
   const live =
     G.phase === 'act' &&
     (!ON.active || (G.turn === ON.seat && ON.connected));
-  const canLay = live && !(p && p.laid) && sel.length >= 3;
   const canAdd =
-    live && sel.length === 1 && meldTargets(sel[0]).length > 0;
+    live && sel.length > 0 && meldTargetsForCards(sel).length > 0;
   const canDiscard = live && sel.length === 1;
-  meldBtn.disabled = !(canLay || canAdd);
-  meldBtn.textContent = canAdd ? 'Add to meld' : 'Lay down';
+  const stagedCount = builderCardIds(builder).size;
+  const cardsNeeded = builder
+    ? builderCardsNeeded(builder)
+    : p.step < ROUNDS
+      ? stepPts(p.step)
+      : 0;
+  const canBuildNow =
+    live &&
+    !p.laid &&
+    p.step < ROUNDS &&
+    sel.length > 0 &&
+    sel.length >= cardsNeeded;
+  document.getElementById('btnBuildNow').disabled = !canBuildNow;
+  meldBtn.disabled = !canAdd;
+  meldBtn.textContent = 'Add to meld';
   document.getElementById('btnDiscard').disabled = !canDiscard;
   document.getElementById('actionNote').textContent = sel.length
     ? sel.length === 1 && wildSwapTargets(sel[0]).length
       ? 'Card selected · click a highlighted wild to swap.'
-      : `${sel.length} selected · ${handPts(sel)} pts`
-    : 'Tap to select · drag to arrange (hold on touch).';
+      : stagedCount && builder
+        ? sel.length >= cardsNeeded
+          ? 'Add to builder will fill the remaining groups.'
+          : `${cardsNeeded - sel.length} more card(s) needed to complete staged groups.`
+        : sel.length >= cardsNeeded
+          ? 'Add to builder will arrange selected cards in the builder.'
+          : `${sel.length} selected · ${handPts(sel)} pts`
+    : builder
+      ? 'Drag cards into the labelled groups above, or select cards and use Add to builder in Actions.'
+      : 'Tap to select · drag to arrange (hold on touch).';
 
   const statusHtml =
     G.phase === 'roundover'
@@ -1687,7 +2341,9 @@ function startOnline(joining) {
   }
   ON.name = name;
   ui.handOrders = Object.create(null);
-  ui.addCard = null;
+  ui.laydownBuilder = null;
+  ui.laydownBuilders = Object.create(null);
+  ui.addCards = null;
   ui.sel.clear();
   closeModal();
   if (!window.RRNet) {
@@ -1807,6 +2463,106 @@ function waitingModal(st) {
     };
 }
 
+function submitBuilderLaydown() {
+  const melds = builderMelds();
+  if (!melds) {
+    toast('Complete each labelled requirement group first.');
+    return;
+  }
+  const payload = builderPayload();
+  if (ON.active) {
+    if (onlineSend({ a: 'lay', melds: payload })) {
+      ui.sel.clear();
+      ui.laydownBuilder = null;
+    }
+    return;
+  }
+  layDown(payload);
+}
+function putMeldsInBuilder(builder, melds, preserveGroupOrder) {
+  if (!builder || melds.length !== builder.groups.length) return false;
+  const assigned = new Array(builder.groups.length);
+  if (preserveGroupOrder) {
+    for (let i = 0; i < builder.groups.length; i++) {
+      const group = builder.groups[i];
+      const meld = melds[i];
+      if (
+        !meld ||
+        meld.type !== group.type ||
+        meld.cards.length < group.min
+      )
+        return false;
+      assigned[i] = meld;
+    }
+  } else {
+    const remaining = builder.groups.map((_, i) => i);
+    for (const meld of melds) {
+      const match = remaining.findIndex((i) => {
+        const group = builder.groups[i];
+        return group.type === meld.type && meld.cards.length >= group.min;
+      });
+      if (match < 0) return false;
+      assigned[remaining[match]] = meld;
+      remaining.splice(match, 1);
+    }
+    if (remaining.length) return false;
+  }
+
+  const ids = [];
+  const cardsByGroup = assigned.map((meld) => {
+    if (!isLegalMeld(meld)) return null;
+    const info = meld.type === 'run' ? describeMeld(meld) : null;
+    const cards = info ? info.orderedCards : meld.cards;
+    if (!cards) return null;
+    ids.push(...cards.map((card) => card.id));
+    return cards.map((card) => card.id);
+  });
+  if (
+    cardsByGroup.some((cards) => !cards) ||
+    new Set(ids).size !== ids.length
+  )
+    return false;
+  builder.groups.forEach((group, i) => {
+    group.cards = cardsByGroup[i];
+  });
+  return true;
+}
+function buildSelectedMelds() {
+  const selected = selectionCards();
+  if (!selected.length) {
+    toast('Select cards for the builder first.');
+    return;
+  }
+  const builder = ui.laydownBuilder || getLaydownBuilder(me().step);
+  const hasStagedCards = builderCardIds(builder).size > 0;
+  if (hasStagedCards) {
+    const melds = builderMeldsWithSelection(builder, selected);
+    if (
+      !melds ||
+      !putMeldsInBuilder(builder, melds, true)
+    ) {
+      toast('Those cards cannot complete the staged groups. Adjust the selection or run positions and try again.');
+      return;
+    }
+  } else {
+    const plan = splitIntoMelds(selected);
+    if (!plan.ok) {
+      toast(plan.why);
+      return;
+    }
+    if (!stepMatches(plan.melds, builder.step)) {
+      toast(`That is not step ${builder.step + 1}. You need: ${stepText(builder.step)}.`);
+      return;
+    }
+    if (!putMeldsInBuilder(builder, plan.melds, false)) {
+      toast('Those cards could not be assigned to the labelled groups.');
+      return;
+    }
+  }
+  ui.sel.clear();
+  render();
+}
+
 /* ---------- wiring ---------- */
 document.getElementById('stockPile').onclick = () => {
   if (ON.active) {
@@ -1818,28 +2574,34 @@ document.getElementById('stockPile').onclick = () => {
 // In a room the server applies every action, so the buttons send instead of running locally.
 document.getElementById('btnMeld').onclick = () => {
   const s = selectionCards();
+  const targets = meldTargetsForCards(s);
+  if (!targets.length) return;
   if (ON.active) {
-    if (s.length === 1) {
-      const targets = meldTargets(s[0]);
-      if (targets.length === 1)
-        onlineSend({
-          a: 'add',
-          card: s[0].id,
-          meld: targets[0].id,
-        });
-      else if (targets.length > 1) {
-        ui.addCard = s[0].id;
-        ui.sel.clear();
-        render();
-        toast('Choose which meld to add the card to.');
-        return;
-      } else onlineSend({ a: 'lay', cards: [s[0].id] });
-    } else onlineSend({ a: 'lay', cards: s.map((c) => c.id) });
-    ui.sel.clear();
+    if (targets.length === 1) {
+      const action =
+        s.length === 1
+          ? { a: 'add', card: s[0].id, meld: targets[0].id }
+          : { a: 'add', cards: s.map((card) => card.id), meld: targets[0].id };
+      if (onlineSend(action)) ui.sel.clear();
+    } else {
+      ui.addCards = s.map((card) => card.id);
+      ui.sel.clear();
+      render();
+      toast('Choose which set to add the selected cards to.');
+    }
     return;
   }
-  if (s.length === 1 && meldTargets(s[0]).length) addToMeld();
-  else layDown();
+  addToMeld();
+};
+document.getElementById('btnBuildNow').onclick = buildSelectedMelds;
+document.getElementById('btnBuilderLaydown').onclick = submitBuilderLaydown;
+document.getElementById('btnClearBuilder').onclick = () => {
+  const builder = ui.laydownBuilder;
+  if (!builder) return;
+  const cleared = createLaydownBuilder(builder.step, builder.key);
+  ui.laydownBuilders[builder.key] = cleared;
+  ui.laydownBuilder = cleared;
+  render();
 };
 document.getElementById('btnDiscard').onclick = () => {
   if (ON.active) {
@@ -1861,9 +2623,6 @@ document.getElementById('btnLeave').onclick = () => {
 };
 document.getElementById('btnHelp').onclick = rulesModal;
 document.getElementById('btnSteps').onclick = stepsModal;
-document.getElementById('overlay').onclick = (e) => {
-  if (e.target.id === 'overlay' && G) closeModal();
-};
 
 /* ---------- phone: play in landscape, scroll the hand into view ---------- */
 function checkOrientation() {
@@ -1928,6 +2687,15 @@ handArea.addEventListener(
         touch.clientX,
         touch.clientY,
       );
+      const zone = target && target.closest
+        ? target.closest('.builder-dropzone')
+        : null;
+      if (zone) {
+        clearHandDropIndicator();
+        setBuilderDropIndicator(zone);
+        return;
+      }
+      clearBuilderDropIndicator();
       const card = target && target.closest
         ? target.closest('.hand .card')
         : null;
@@ -1962,6 +2730,32 @@ handArea.addEventListener(
         touch.clientX,
         touch.clientY,
       );
+      const zone = target && target.closest
+        ? target.closest('.builder-dropzone')
+        : null;
+      if (zone) {
+        const rect = zone.getBoundingClientRect();
+        const mode = zone.dataset.mode;
+        state.card.classList.remove('dragging');
+        ui.dragCardId = null;
+        clearHandDropIndicator();
+        clearBuilderDropIndicator();
+        ui.suppressHandClick = true;
+        setTimeout(() => {
+          ui.suppressHandClick = false;
+        }, 400);
+        placeBuilderCard(
+          state.id,
+          Number(zone.dataset.groupIndex),
+          zone.dataset.slotIndex == null
+            ? null
+            : Number(zone.dataset.slotIndex),
+          zone.dataset.edge || null,
+          mode === 'position' &&
+          touch.clientX > rect.left + rect.width / 2,
+        );
+        return;
+      }
       const card = target && target.closest
         ? target.closest('.hand .card')
         : null;
@@ -1970,6 +2764,7 @@ handArea.addEventListener(
       state.card.classList.remove('dragging');
       ui.dragCardId = null;
       clearHandDropIndicator();
+      clearBuilderDropIndicator();
       ui.suppressHandClick = true;
       setTimeout(() => {
         ui.suppressHandClick = false;
@@ -1997,6 +2792,7 @@ handArea.addEventListener('touchcancel', () => {
   clearTimeout(state.timer);
   state.card.classList.remove('dragging');
   clearHandDropIndicator();
+  clearBuilderDropIndicator();
   ui.touchDrag = null;
   ui.dragCardId = null;
 });

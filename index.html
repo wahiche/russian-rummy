@@ -43,6 +43,33 @@
           </div>
 
           <div class="handbar">
+            <div class="laydown-builder is-hidden" id="laydownBuilder">
+              <div class="builder-head">
+                <div>
+                  <div class="builder-title" id="builderTitle"></div>
+                  <div class="builder-instructions">
+                    Meet each minimum; valid extra cards are allowed. Runs go
+                    left to right. Tap a staged card to return it, or select
+                    cards and use Add to builder in Actions to arrange them
+                    here.
+                  </div>
+                </div>
+                <button class="btn ghost builder-clear" id="btnClearBuilder">
+                  Clear
+                </button>
+              </div>
+              <div class="builder-groups" id="builderGroups"></div>
+              <div class="builder-footer">
+                <div class="builder-status" id="builderStatus"></div>
+                <button
+                  class="btn builder-laydown"
+                  id="btnBuilderLaydown"
+                  disabled
+                >
+                  Lay down
+                </button>
+              </div>
+            </div>
             <div class="handhead">
               <span class="t">Your hand</span>
               <span class="v" id="handInfo"></span>
@@ -71,21 +98,28 @@
                 <div class="stepbig" id="stepBig">—</div>
                 <div class="stepneed" id="stepNeed"></div>
               </div>
-              <button class="btn ghost steps-button" id="btnSteps">Steps</button>
+              <button class="btn ghost steps-button" id="btnSteps">
+                Steps
+              </button>
             </div>
           </div>
 
           <div class="panel mt-14">
             <h3>Actions</h3>
             <div class="row mt-8">
-              <button class="btn" id="btnMeld" disabled>Lay down</button>
+              <button
+                class="btn"
+                id="btnBuildNow"
+                title="Select cards for your step and arrange them in the layout builder."
+                disabled
+              >
+                Add to builder
+              </button>
+              <button class="btn" id="btnMeld" disabled>Add to meld</button>
               <button class="btn" id="btnDiscard" disabled>Discard</button>
             </div>
             <div class="mini mt-9" id="actionNote"></div>
-            <div
-              class="roomline mt-9 is-hidden"
-              id="roomLine"
-            ></div>
+            <div class="roomline mt-9 is-hidden" id="roomLine"></div>
           </div>
 
           <div class="panel mt-14">

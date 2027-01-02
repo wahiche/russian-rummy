@@ -41,9 +41,9 @@ vm.createContext(engine);
 vm.runInContext(js + `
   this.__engine = {
     STEPS, ROUNDS, HAND_SIZE, stepText, stepPts, handPts, cardPts,
-    newGame, startRound, drawStock, takeDiscard, layDown, addToMeld, doAdd,
+    newGame, startRound, drawStock, takeDiscard, layDown, addToMeld, doAdd, doAddCards,
     discardSel, finishRound, continueRound, nextTurn, cur, aiPlay, aiRun,
-    meldTargets, wildSwapTargets, doSwap, splitIntoMelds, stepMatches,
+    meldTargets, meldTargetsForCards, wildSwapTargets, doSwap, splitIntoMelds, stepMatches,
     isLegalMeld, ui, selectionCards,
     getG: () => G, setG: (v) => { G = v; }
   };
@@ -216,36 +216,50 @@ function applyAction(room, seat, a){
     if (G.phase !== 'draw') return 'You already drew.';
     if (a.from === 'discard') E.takeDiscard(); else E.drawStock();
   } else if (a.a === 'lay'){
-    E.ui.selectionOrder = (a.cards || []).slice();
-    try {
-      E.ui.sel.clear(); (a.cards || []).forEach(id => E.ui.sel.add(id));
-      if (!E.selectionCards().length) return 'Those cards are not in your hand.';
-      const before = G.melds.length;
-      E.layDown();
-      if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) {
+    if (Array.isArray(a.melds)) {
+      if (!E.layDown(a.melds)) {
         const step = G.players[seat] ? G.players[seat].step : 0;
-        return 'That is not step ' + (step + 1) + ': you need ' + E.stepText(step) + '.';
+        return 'Those groups do not satisfy step ' + (step + 1) + ': you need ' + E.stepText(step) + '.';
       }
-    } finally {
-      E.ui.selectionOrder = null;
+    } else {
+      E.ui.selectionOrder = (a.cards || []).slice();
+      try {
+        E.ui.sel.clear(); (a.cards || []).forEach(id => E.ui.sel.add(id));
+        if (!E.selectionCards().length) return 'Those cards are not in your hand.';
+        const before = G.melds.length;
+        E.layDown();
+        if (G.melds.length === before && !(G.players[seat] && G.players[seat].laid)) {
+          const step = G.players[seat] ? G.players[seat].step : 0;
+          return 'That is not step ' + (step + 1) + ': you need ' + E.stepText(step) + '.';
+        }
+      } finally {
+        E.ui.selectionOrder = null;
+      }
     }
     // going out ends the round; the round result is now waiting for "next round"
     if (G.phase === 'roundover' && G.roundResult){
       // fall through: the snapshot carries roundResult
     }
   } else if (a.a === 'add'){
-    E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
+    const ids = Array.isArray(a.cards) ? a.cards : a.card ? [a.card] : [];
+    E.ui.sel.clear(); ids.forEach(id => E.ui.sel.add(id));
     const selected = E.selectionCards();
-    if (selected.length !== 1) return 'That card is not in your hand.';
-    const targets = E.meldTargets(selected[0]);
-    if (!targets.length) return 'That card does not fit any meld on the table.';
+    if (!ids.length || selected.length !== ids.length)
+      return 'Those cards are not in your hand.';
+    const targets = E.meldTargetsForCards(selected);
+    if (!targets.length)
+      return selected.length > 1
+        ? 'Those cards do not fit together on a set.'
+        : 'That card does not fit any meld on the table.';
     const meld = a.meld
       ? targets.find((candidate) => candidate.id === a.meld)
       : targets.length === 1
         ? targets[0]
         : null;
-    if (!meld) return 'Choose which meld to add that card to.';
-    E.doAdd(meld, selected[0]);
+    if (!meld)
+      return 'Choose which meld to add those cards to.';
+    if (!E.doAddCards(meld, selected))
+      return 'Those cards could not be added to that meld.';
   } else if (a.a === 'swap'){
     E.ui.sel.clear(); if (a.card) E.ui.sel.add(a.card);
     const selected = E.selectionCards();
